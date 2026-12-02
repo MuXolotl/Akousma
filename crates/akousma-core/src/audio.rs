@@ -7,9 +7,9 @@ use crate::error::{Error, ErrorKind};
 pub const MAX_CHANNELS: u8 = 64;
 
 /// Scale from `i16` to `[-1.0, 1.0)`: `2^-15`, exact in `f32`.
-const I16_TO_F32: f32 = 1.0 / 32_768.0;
+pub(crate) const I16_TO_F32: f32 = 1.0 / 32_768.0;
 /// Scale from MSB-aligned `i32` to `[-1.0, 1.0)`: `2^-31`, exact in `f32`.
-const I32_TO_F32: f32 = 1.0 / 2_147_483_648.0;
+pub(crate) const I32_TO_F32: f32 = 1.0 / 2_147_483_648.0;
 /// Scale from `[-1.0, 1.0)` to the `i16` range.
 const F32_TO_I16: f32 = 32_768.0;
 /// `i16::MAX` and `i16::MIN` as `f32`.
@@ -21,8 +21,6 @@ const I16_MIN_F32: f32 = -32_768.0;
 const ROUND_MAGIC: f32 = 12_582_912.0;
 /// Shift from an MSB-aligned `i32` to `i16`.
 const I32_TO_I16_SHIFT: u32 = 16;
-/// Frames per block in the stereo interleaving loop.
-const STEREO_BLOCK: usize = 8;
 
 /// Planar sample storage: one vector per channel, all of one sample type.
 ///
@@ -141,7 +139,7 @@ impl Sample for f32 {
 /// buf.apply_trim(1, 1);
 /// assert_eq!(buf.plane_by_pos::<i16>(ChannelPosition::FrontRight), Some(&[101, 102][..]));
 /// let mut out = [0i16; 4];
-/// assert_eq!(buf.copy_interleaved_i16(&mut out), 4);
+/// assert_eq!(buf.copy_interleaved_i16(&mut out)?, 4);
 /// assert_eq!(out, [1, 101, 2, 102]);
 /// # Ok::<(), akousma_core::Error>(())
 /// ```
@@ -241,7 +239,7 @@ impl AudioBuf {
     /// buf.reset_window(1)?;
     /// buf.plane_mut::<i16>(1).expect("stereo").copy_from_slice(&[-32_768]);
     /// let mut out = [0i16; 2];
-    /// assert_eq!(buf.copy_interleaved_i16(&mut out), 2);
+    /// assert_eq!(buf.copy_interleaved_i16(&mut out)?, 2);
     /// assert_eq!(out, [0, -32_768]);
     /// # Ok::<(), akousma_core::Error>(())
     /// ```
@@ -386,20 +384,19 @@ impl AudioBuf {
     /// `i16` samples are scaled by `2^-15` and `i32` samples by `2^-31`, so
     /// the minimum maps to `-1.0`. `f32` samples are copied unchanged.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// If `out` is shorter than [`AudioBuf::samples`].
-    pub fn copy_interleaved_f32(&self, out: &mut [f32]) -> usize {
-        let out = self.output(out);
+    /// [`ErrorKind::InvalidData`] if `out` is shorter than
+    /// [`AudioBuf::samples`]; `out` is then left untouched.
+    pub fn copy_interleaved_f32(&self, out: &mut [f32]) -> Result<usize, Error> {
+        let out = self.output(out)?;
         let window = self.window();
         match &self.planes {
-            AudioPlanes::I16(p) => {
-                interleave_converting(p, window, out, |s| f32::from(s) * I16_TO_F32);
-            }
+            AudioPlanes::I16(p) => interleave(p, window, out, |s| f32::from(s) * I16_TO_F32),
             AudioPlanes::I32(p) => interleave(p, window, out, |s| s as f32 * I32_TO_F32),
             AudioPlanes::F32(p) => interleave(p, window, out, |s| s),
         }
-        out.len()
+        Ok(out.len())
     }
 
     /// Writes the visible window to `out` as interleaved `i16` and returns the
@@ -411,28 +408,27 @@ impl AudioBuf {
     /// above `1.0` become `32767` and values at or below `-1.0` become
     /// `-32768`. No dither is applied.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// If `out` is shorter than [`AudioBuf::samples`].
-    pub fn copy_interleaved_i16(&self, out: &mut [i16]) -> usize {
-        let out = self.output(out);
+    /// [`ErrorKind::InvalidData`] if `out` is shorter than
+    /// [`AudioBuf::samples`]; `out` is then left untouched.
+    pub fn copy_interleaved_i16(&self, out: &mut [i16]) -> Result<usize, Error> {
+        let out = self.output(out)?;
         let window = self.window();
         match &self.planes {
             AudioPlanes::I16(p) => interleave(p, window, out, |s| s),
             AudioPlanes::I32(p) => interleave(p, window, out, |s| (s >> I32_TO_I16_SHIFT) as i16),
             AudioPlanes::F32(p) => interleave(p, window, out, f32_to_i16),
         }
-        out.len()
+        Ok(out.len())
     }
 
-    fn output<'o, T>(&self, out: &'o mut [T]) -> &'o mut [T] {
+    fn output<'o, T>(&self, out: &'o mut [T]) -> Result<&'o mut [T], Error> {
         let samples = self.samples();
-        assert!(
-            out.len() >= samples,
-            "output holds {} samples, the window needs {samples}",
-            out.len()
-        );
-        &mut out[..samples]
+        if out.len() < samples {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        Ok(&mut out[..samples])
     }
 }
 
@@ -469,17 +465,11 @@ fn interleave<S: Copy, D: Copy>(
         }
         [left, right] => {
             let (left, right) = (&left[window.clone()], &right[window]);
-            let (left_blocks, left_tail) = left.as_chunks::<STEREO_BLOCK>();
-            let (right_blocks, right_tail) = right.as_chunks::<STEREO_BLOCK>();
-            let (out_blocks, out_tail) = out.as_chunks_mut::<{ 2 * STEREO_BLOCK }>();
-            for ((l, r), o) in left_blocks.iter().zip(right_blocks).zip(out_blocks) {
-                for i in 0..STEREO_BLOCK {
-                    o[2 * i] = convert(l[i]);
-                    o[2 * i + 1] = convert(r[i]);
-                }
-            }
-            let (out_pairs, _) = out_tail.as_chunks_mut::<2>();
-            for ((&l, &r), o) in left_tail.iter().zip(right_tail).zip(out_pairs) {
+            // Over pairs the compiler turns the zip into a vectorized loop
+            // (wide loads, `unpck` shuffle, wide stores); a blocked loop with
+            // a scalar inner index stays scalar for the converting cases.
+            let (pairs, _) = out.as_chunks_mut::<2>();
+            for ((&l, &r), o) in left.iter().zip(right).zip(pairs) {
                 *o = [convert(l), convert(r)];
             }
         }
@@ -492,28 +482,6 @@ fn interleave<S: Copy, D: Copy>(
                 }
             }
         }
-    }
-}
-
-/// [`interleave`] for planes converted to `f32`. Stereo is a plain zipped
-/// loop, which the compiler vectorizes where the blocked loop of
-/// [`interleave`] stays scalar; other layouts use [`interleave`].
-fn interleave_converting<S: Copy>(
-    planes: &[Vec<S>],
-    window: core::ops::Range<usize>,
-    out: &mut [f32],
-    convert: impl Fn(S) -> f32,
-) {
-    if let [left, right] = planes {
-        let (left, right) = (&left[window.clone()], &right[window]);
-        // No block loop: over pairs the compiler turns the zip into a
-        // vectorized loop; the blocked loop above stays scalar for `f32`.
-        let (pairs, _) = out.as_chunks_mut::<2>();
-        for ((&l, &r), o) in left.iter().zip(right).zip(pairs) {
-            *o = [convert(l), convert(r)];
-        }
-    } else {
-        interleave(planes, window, out, convert);
     }
 }
 
@@ -570,7 +538,7 @@ mod tests {
         assert_eq!(short.frames(), 0);
         assert!(short.is_empty());
         assert_eq!(short.plane::<i16>(0), Some(&[][..]));
-        assert_eq!(short.copy_interleaved_i16(&mut []), 0);
+        assert_eq!(short.copy_interleaved_i16(&mut []).unwrap(), 0);
         short.apply_trim(u32::MAX, u32::MAX);
         assert_eq!(short.frames(), 0);
         let mut end_only = stereo_i16(10);
@@ -608,12 +576,14 @@ mod tests {
             0, 32_767, -32_768, 32_767, -32_768, 32_767, -32_768, 0, 2, 2, 0, -2, 32_766,
         ];
         let mut out = [0i16; 13];
-        assert_eq!(f32_mono(&input).copy_interleaved_i16(&mut out), 13);
+        assert_eq!(f32_mono(&input).copy_interleaved_i16(&mut out).unwrap(), 13);
         assert_eq!(out, expected);
 
         // f32 output keeps overshoot unchanged.
         let mut floats = [0f32; 3];
-        f32_mono(&[1.05, -1.08, 0.25]).copy_interleaved_f32(&mut floats);
+        f32_mono(&[1.05, -1.08, 0.25])
+            .copy_interleaved_f32(&mut floats)
+            .unwrap();
         assert_eq!(floats, [1.05, -1.08, 0.25]);
 
         // i32 (MSB-aligned) extremes.
@@ -632,11 +602,11 @@ mod tests {
             1 << 8,
         ]);
         let mut narrow = [0i16; 4];
-        wide.copy_interleaved_i16(&mut narrow);
+        wide.copy_interleaved_i16(&mut narrow).unwrap();
         // Arithmetic shift: -1 in 24 bits becomes -1 in 16 bits, +1 becomes 0.
         assert_eq!(narrow, [-32_768, 32_767, -1, 0]);
         let mut floats = [0f32; 4];
-        wide.copy_interleaved_f32(&mut floats);
+        wide.copy_interleaved_f32(&mut floats).unwrap();
         // 8388607 / 8388608 and 1 / 8388608 are exact in f32.
         assert_eq!(
             floats,
@@ -661,7 +631,7 @@ mod tests {
             .unwrap()
             .copy_from_slice(&[i16::MIN, i16::MAX]);
         let mut floats = [0f32; 2];
-        ends.copy_interleaved_f32(&mut floats);
+        ends.copy_interleaved_f32(&mut floats).unwrap();
         assert_eq!(floats, [-1.0, 32_767.0 / 32_768.0]);
     }
 
@@ -716,7 +686,7 @@ mod tests {
                 let expected = interleaved_reference(&buf);
                 // Extra room in the output stays untouched.
                 let mut out = vec![i16::MIN; expected.len() + 5];
-                assert_eq!(buf.copy_interleaved_i16(&mut out), expected.len());
+                assert_eq!(buf.copy_interleaved_i16(&mut out).unwrap(), expected.len());
                 for (o, e) in out.iter().zip(&expected) {
                     assert_eq!(i32::from(*o), e >> 16, "{channels} ch, {frames} frames");
                 }
@@ -750,7 +720,7 @@ mod tests {
                     }
                 }
                 let mut out = vec![f32::NAN; expected.len() + 5];
-                assert_eq!(buf.copy_interleaved_f32(&mut out), expected.len());
+                assert_eq!(buf.copy_interleaved_f32(&mut out).unwrap(), expected.len());
                 for (o, e) in out.iter().zip(&expected) {
                     assert_eq!(o.to_bits(), e.to_bits(), "{channels} ch, {frames} frames");
                 }
@@ -760,9 +730,98 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "output holds 3 samples, the window needs 4")]
-    fn short_output_panics() {
-        stereo_i16(2).copy_interleaved_i16(&mut [0; 3]);
+    fn interleave_f32_i32_and_f32_planes_match_reference() {
+        // The f32 output for I32 and F32 planes, 1 to 8 channels, against a
+        // naive index reference (the I16->f32 and I32->i16 paths have their
+        // own reference tests above).
+        for channels in 1..=8usize {
+            for frames in [0usize, 1, 7, 8, 9, 16, 17, 33] {
+                let mut buf = AudioBuf::new(
+                    AudioPlanes::I32(vec![Vec::new(); channels]),
+                    44_100,
+                    ChannelMask::EMPTY,
+                    32,
+                )
+                .unwrap();
+                buf.reset_window(frames + 3).unwrap();
+                for (ch, plane) in buf.planes_mut::<i32>().unwrap().enumerate() {
+                    for (i, s) in plane.iter_mut().enumerate() {
+                        *s = (i32::try_from(ch * 1000 + i).unwrap() << 16).wrapping_mul(31);
+                    }
+                }
+                buf.apply_trim(2, 1);
+                let mut expected = Vec::new();
+                for f in 0..buf.frames() {
+                    for ch in 0..channels {
+                        expected.push(buf.plane::<i32>(ch).unwrap()[f] as f32 * I32_TO_F32);
+                    }
+                }
+                let mut out = vec![f32::NAN; expected.len() + 5];
+                assert_eq!(buf.copy_interleaved_f32(&mut out).unwrap(), expected.len());
+                for (o, e) in out.iter().zip(&expected) {
+                    assert_eq!(
+                        o.to_bits(),
+                        e.to_bits(),
+                        "i32 {channels} ch, {frames} frames"
+                    );
+                }
+                assert!(out[expected.len()..].iter().all(|s| s.is_nan()));
+
+                let mut buf = AudioBuf::new(
+                    AudioPlanes::F32(vec![Vec::new(); channels]),
+                    44_100,
+                    ChannelMask::EMPTY,
+                    32,
+                )
+                .unwrap();
+                buf.reset_window(frames + 3).unwrap();
+                for (ch, plane) in buf.planes_mut::<f32>().unwrap().enumerate() {
+                    for (i, s) in plane.iter_mut().enumerate() {
+                        *s = (ch * 1000 + i) as f32 * 0.001 - 0.5;
+                    }
+                }
+                buf.apply_trim(2, 1);
+                let mut expected = Vec::new();
+                for f in 0..buf.frames() {
+                    for ch in 0..channels {
+                        expected.push(buf.plane::<f32>(ch).unwrap()[f]);
+                    }
+                }
+                let mut out = vec![f32::NAN; expected.len() + 5];
+                assert_eq!(buf.copy_interleaved_f32(&mut out).unwrap(), expected.len());
+                for (o, e) in out.iter().zip(&expected) {
+                    assert_eq!(
+                        o.to_bits(),
+                        e.to_bits(),
+                        "f32 {channels} ch, {frames} frames"
+                    );
+                }
+                assert!(out[expected.len()..].iter().all(|s| s.is_nan()));
+            }
+        }
+    }
+
+    #[test]
+    fn short_output_is_err_and_untouched() {
+        // A window of 4 samples into a 3-sample buffer is an error, not a
+        // panic, and the buffer is left untouched.
+        let buf = stereo_i16(2);
+        let mut out = [7i16; 3];
+        let err = buf.copy_interleaved_i16(&mut out).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::InvalidData);
+        assert_eq!(out, [7; 3]);
+        let mut floats = [0.5f32; 3];
+        let err = buf.copy_interleaved_f32(&mut floats).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::InvalidData);
+        assert_eq!(floats, [0.5; 3]);
+
+        // An exactly-sized buffer succeeds and returns the sample count.
+        let mut full = [0i16; 4];
+        assert_eq!(buf.copy_interleaved_i16(&mut full).unwrap(), 4);
+        // An empty window fits any buffer, including an empty one.
+        let mut empty = stereo_i16(2);
+        empty.apply_trim(u32::MAX, u32::MAX);
+        assert_eq!(empty.copy_interleaved_i16(&mut []).unwrap(), 0);
     }
 
     #[test]

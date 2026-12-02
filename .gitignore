@@ -1,6 +1,9 @@
 # Cargo build output
 target/
 
+# Downloaded, SHA-256-verified benchmark inputs (manifest stays tracked)
+tools/benchmarks/corpus/
+
 # rustfmt backup files
 **/*.rs.bk
 

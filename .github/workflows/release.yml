@@ -35,7 +35,7 @@ env:
   CARGO_TERM_COLOR: always
   # Publication order: a crate goes to crates.io only after everything it
   # depends on is there. The facade goes last.
-  CRATES: akousma-core akousma-meta akousma-wav akousma
+  CRATES: akousma-core akousma-meta akousma-wav akousma-flac akousma
 
 jobs:
   release:
@@ -85,7 +85,7 @@ jobs:
           # and build with --locked, so a bump that leaves them behind fails
           # the next CI run.
           git add Cargo.toml crates/*/Cargo.toml CHANGELOG.md \
-            Cargo.lock tools/benchmarks/Cargo.lock tools/headtohead/Cargo.lock
+            Cargo.lock tools/benchmarks/Cargo.lock tools/comparison/Cargo.lock
           if ! git diff --staged --quiet; then
             git commit -m "Release v$VERSION"
             git push origin HEAD:main
@@ -125,7 +125,7 @@ jobs:
           echo "CI on $sha did not finish in 30 minutes" >&2
           exit 1
 
-      - name: Package the four crates
+      - name: Package the five crates
         run: |
           for crate in $CRATES; do
             cargo package -p "$crate" --list

@@ -136,25 +136,80 @@ impl fmt::Display for ErrorKind {
     }
 }
 
+/// Kind of checksum that failed.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ChecksumKind {
+    /// CRC-8 over a frame header.
+    FrameHeaderCrc8,
+    /// CRC-16 over a complete frame.
+    FrameCrc16,
+    /// MD5 over the decoded PCM stream.
+    StreamMd5,
+}
+
+/// Typed detail about a WAVE format or block-layout rejection.
+///
+/// These name the field that made a `fmt ` chunk or an ADPCM block layout
+/// invalid, so a caller can tell the rejections apart without parsing the
+/// message. The kind of the error stays [`ErrorKind::InvalidHeader`] (or
+/// [`ErrorKind::UnsupportedFeature`] for a codec limit); the reason only adds
+/// detail.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WavReason {
+    /// The `fmt ` chunk is shorter than the 16-byte fixed `WAVEFORMAT` header.
+    TruncatedFmt,
+    /// `nBlockAlign` is zero, so frames cannot be cut.
+    ZeroBlockAlign,
+    /// `nBlockAlign` is smaller than the ADPCM block header for the channel
+    /// count, in any WAVE container.
+    AdpcmBlockAlign,
+    /// Microsoft ADPCM with more than two channels, which the codec does not
+    /// define.
+    MsAdpcmChannels,
+}
+
+/// Typed, allocation-free detail about an error.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorReason {
+    /// Identifies the checksum that did not match.
+    Checksum(ChecksumKind),
+    /// Identifies the WAVE field that made the format or block layout invalid.
+    Wav(WavReason),
+}
+
 /// Error returned by every fallible Akousma operation.
 ///
 /// The type is `Copy`, at most 24 bytes large and never allocates.
 ///
 /// ```
-/// use akousma_core::{Error, ErrorKind};
+/// use akousma_core::{ChecksumKind, Error, ErrorKind, ErrorReason};
 ///
 /// let err = Error::at(ErrorKind::InvalidHeader, 44);
 /// assert_eq!(err.kind, ErrorKind::InvalidHeader);
+/// assert_eq!(err.reason, None);
 /// assert_eq!(err.byte_offset, Some(44));
 /// assert_eq!(err.to_string(), "invalid header at byte offset 44");
 ///
-/// let err: Error = ErrorKind::UnexpectedEof.into();
+/// let reason = ErrorReason::Checksum(ChecksumKind::StreamMd5);
+/// let err = Error::with_reason(ErrorKind::ChecksumMismatch, reason);
+/// assert_eq!(err.reason, Some(reason));
 /// assert_eq!(err.byte_offset, None);
+///
+/// let err = Error::at_with_reason(ErrorKind::ChecksumMismatch, reason, 128);
+/// assert_eq!(err.byte_offset, Some(128));
+///
+/// let err: Error = ErrorKind::UnexpectedEof.into();
+/// assert_eq!(err.reason, None);
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Error {
     /// Error category.
     pub kind: ErrorKind,
+    /// Typed reason for the error, when available.
+    pub reason: Option<ErrorReason>,
     /// Byte position in the stream where the error was detected, when known.
     ///
     /// Offsets are measured from the start of the stream the reader was
@@ -163,11 +218,53 @@ pub struct Error {
 }
 
 impl Error {
+    /// Creates an error with a typed reason and no byte offset.
+    ///
+    /// ```
+    /// use akousma_core::{ChecksumKind, Error, ErrorKind, ErrorReason};
+    ///
+    /// let reason = ErrorReason::Checksum(ChecksumKind::FrameCrc16);
+    /// let err = Error::with_reason(ErrorKind::ChecksumMismatch, reason);
+    /// assert_eq!(err.reason, Some(reason));
+    /// assert_eq!(err.byte_offset, None);
+    /// ```
+    #[must_use]
+    pub const fn with_reason(kind: ErrorKind, reason: ErrorReason) -> Self {
+        Self {
+            kind,
+            reason: Some(reason),
+            byte_offset: None,
+        }
+    }
+
     /// Creates an error of `kind` detected at byte position `byte_offset`.
     #[must_use]
     pub const fn at(kind: ErrorKind, byte_offset: u64) -> Self {
         Self {
             kind,
+            reason: None,
+            byte_offset: Some(byte_offset),
+        }
+    }
+
+    /// Creates an error with a typed reason detected at byte position `byte_offset`.
+    ///
+    /// ```
+    /// use akousma_core::{ChecksumKind, Error, ErrorKind, ErrorReason};
+    ///
+    /// let err = Error::at_with_reason(
+    ///     ErrorKind::ChecksumMismatch,
+    ///     ErrorReason::Checksum(ChecksumKind::FrameHeaderCrc8),
+    ///     17,
+    /// );
+    /// assert_eq!(err.reason, Some(ErrorReason::Checksum(ChecksumKind::FrameHeaderCrc8)));
+    /// assert_eq!(err.byte_offset, Some(17));
+    /// ```
+    #[must_use]
+    pub const fn at_with_reason(kind: ErrorKind, reason: ErrorReason, byte_offset: u64) -> Self {
+        Self {
+            kind,
+            reason: Some(reason),
             byte_offset: Some(byte_offset),
         }
     }
@@ -191,7 +288,10 @@ impl Error {
     pub const fn with_offset(self, byte_offset: u64) -> Self {
         match self.byte_offset {
             Some(_) => self,
-            None => Self::at(self.kind, byte_offset),
+            None => Self {
+                byte_offset: Some(byte_offset),
+                ..self
+            },
         }
     }
 }
@@ -200,6 +300,7 @@ impl From<ErrorKind> for Error {
     fn from(kind: ErrorKind) -> Self {
         Self {
             kind,
+            reason: None,
             byte_offset: None,
         }
     }
@@ -234,16 +335,66 @@ mod tests {
         assert!(size_of::<Error>() <= 24, "{}", size_of::<Error>());
         assert_copy_send_sync::<Error>();
         assert_copy_send_sync::<ErrorKind>();
+        assert_copy_send_sync::<ErrorReason>();
+        assert_copy_send_sync::<ChecksumKind>();
+        assert_copy_send_sync::<WavReason>();
         assert_send_sync::<crate::Probe>();
         assert_send_sync::<crate::CodecRegistry>();
 
         let original = Error::at(ErrorKind::ResetRequired, u64::MAX);
         let copy = original;
         assert_eq!(original, copy);
+        assert_eq!(copy.reason, None);
         assert_eq!(copy.byte_offset, Some(u64::MAX));
+
+        let checksum_kinds = [
+            ChecksumKind::FrameHeaderCrc8,
+            ChecksumKind::FrameCrc16,
+            ChecksumKind::StreamMd5,
+        ];
+        for kind in checksum_kinds {
+            let reason = ErrorReason::Checksum(kind);
+            assert_eq!(
+                Error::with_reason(ErrorKind::ChecksumMismatch, reason).reason,
+                Some(reason)
+            );
+        }
+
+        let reason = ErrorReason::Checksum(ChecksumKind::FrameCrc16);
+        let positioned = Error::with_reason(ErrorKind::ChecksumMismatch, reason).with_offset(12);
+        assert_eq!(positioned.reason, Some(reason));
+        assert_eq!(positioned.byte_offset, Some(12));
+
+        let at = Error::at_with_reason(
+            ErrorKind::ChecksumMismatch,
+            ErrorReason::Checksum(ChecksumKind::StreamMd5),
+            48,
+        );
+        assert_eq!(
+            at.reason,
+            Some(ErrorReason::Checksum(ChecksumKind::StreamMd5))
+        );
+        assert_eq!(at.byte_offset, Some(48));
+        assert_eq!(Error::at(ErrorKind::InvalidData, 9).reason, None);
+
+        // WAVE reasons keep the kind and add typed detail; the error stays
+        // `Copy` and within the size budget checked above.
+        let wav_reasons = [
+            WavReason::TruncatedFmt,
+            WavReason::ZeroBlockAlign,
+            WavReason::AdpcmBlockAlign,
+            WavReason::MsAdpcmChannels,
+        ];
+        for reason in wav_reasons {
+            let err = Error::with_reason(ErrorKind::InvalidHeader, ErrorReason::Wav(reason));
+            assert_eq!(err.kind, ErrorKind::InvalidHeader);
+            assert_eq!(err.reason, Some(ErrorReason::Wav(reason)));
+            assert_eq!(err.byte_offset, None);
+        }
 
         let eof: Error = io::Error::from(io::ErrorKind::UnexpectedEof).into();
         assert_eq!(eof.kind, ErrorKind::UnexpectedEof);
+        assert_eq!(eof.reason, None);
         let not_found: Error = io::Error::new(io::ErrorKind::NotFound, "boxed payload").into();
         assert_eq!(not_found.kind, ErrorKind::Io(IoErrorKind::NotFound));
         let other: Error = io::Error::from(io::ErrorKind::WriteZero).into();

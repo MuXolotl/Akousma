@@ -7,6 +7,7 @@ name = "akousma"
 version = "0.1.1"
 dependencies = [
  "akousma-core",
+ "akousma-flac",
  "akousma-meta",
  "akousma-wav",
 ]
@@ -16,6 +17,7 @@ name = "akousma-benchmarks"
 version = "0.0.0"
 dependencies = [
  "akousma",
+ "claxon",
  "hound",
  "symphonia",
 ]
@@ -23,6 +25,14 @@ dependencies = [
 [[package]]
 name = "akousma-core"
 version = "0.1.1"
+
+[[package]]
+name = "akousma-flac"
+version = "0.1.1"
+dependencies = [
+ "akousma-core",
+ "akousma-meta",
+]
 
 [[package]]
 name = "akousma-meta"
@@ -56,6 +66,12 @@ name = "bytemuck"
 version = "1.25.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95832e849adfb21180ccb6826a99da14e5d266ae5c2e668e1602cf234f153797"
+
+[[package]]
+name = "claxon"
+version = "0.4.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bfbf56724aa9eca8afa4fcfadeb479e722935bb2a0900c2d37e0cc477af0688"
 
 [[package]]
 name = "extended"
@@ -118,10 +134,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7edef6a96b696d4e0cab5ee9ebb7ca155ed95f30a6b45bbb8b97d2727f02424"
 dependencies = [
  "lazy_static",
+ "symphonia-bundle-flac",
  "symphonia-codec-adpcm",
  "symphonia-codec-pcm",
  "symphonia-core",
  "symphonia-format-riff",
+ "symphonia-metadata",
+]
+
+[[package]]
+name = "symphonia-bundle-flac"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6405d5c34ff6f8f7ca08a4101efe66d21e180f7322ef9359900a0e55698a7892"
+dependencies = [
+ "log",
+ "symphonia-common",
+ "symphonia-core",
  "symphonia-metadata",
 ]
 
@@ -143,6 +172,17 @@ checksum = "e04ba75686acbe43542fdd374571195f0530c0b7785ca25cc6840e9c6c4b6eea"
 dependencies = [
  "log",
  "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-common"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acc3fcc18ec9b8cdd48614e259c4cf0d27b71d41e5d9b120b42c5adab12d7c4"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
 ]
 
 [[package]]

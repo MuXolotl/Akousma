@@ -164,7 +164,7 @@ fn read_and_decode_loop_does_not_allocate() {
         let count = allocations_in(|| {
             while probed.demuxer.next_packet(&mut packet).unwrap() {
                 decoder.decode(&packet, &mut buf).unwrap();
-                buf.copy_interleaved_f32(&mut interleaved);
+                buf.copy_interleaved_f32(&mut interleaved).unwrap();
                 packets += 1;
             }
         });

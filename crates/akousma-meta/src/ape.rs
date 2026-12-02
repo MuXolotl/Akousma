@@ -245,7 +245,7 @@ impl ApeHeader {
     #[must_use]
     pub const fn items_len(&self) -> u32 {
         if !self.is_header() {
-            // `max` is not `const` for integers before Rust 1.95.
+            // `Ord::max` is not `const` yet, even on rustc 1.99.
             let size = if self.tag_size < HEADER_LEN_U32 {
                 HEADER_LEN_U32
             } else {
@@ -776,7 +776,10 @@ pub(crate) fn leading_frame<R: Read + Seek>(
 /// Moves the offset of `err` by `base` bytes.
 fn shift(err: Error, base: u64) -> Error {
     match err.byte_offset {
-        Some(offset) => Error::at(err.kind, offset.saturating_add(base)),
+        Some(offset) => Error {
+            byte_offset: Some(offset.saturating_add(base)),
+            ..err
+        },
         None => err,
     }
 }

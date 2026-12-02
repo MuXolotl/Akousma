@@ -2,7 +2,7 @@
 
 use akousma_core::audio::AudioBuf;
 use akousma_core::codec::{CodecId, CodecParams, Decoder, Packet};
-use akousma_core::{DecodeOptions, Error, ErrorKind};
+use akousma_core::{DecodeOptions, Error, ErrorKind, ErrorReason, WavReason};
 
 use crate::adpcm::{BlockLayout, MS_HEADER, prepare};
 
@@ -46,10 +46,16 @@ pub(crate) fn layout(params: &CodecParams) -> Result<(BlockLayout, Vec<[i64; 2]>
     let channels = usize::from(params.channels);
     let block_align = usize::from(params.block_align);
     if !(1..=2).contains(&channels) {
-        return Err(ErrorKind::UnsupportedFeature.into());
+        return Err(Error::with_reason(
+            ErrorKind::UnsupportedFeature,
+            ErrorReason::Wav(WavReason::MsAdpcmChannels),
+        ));
     }
     if block_align < MS_HEADER * channels {
-        return Err(ErrorKind::InvalidHeader.into());
+        return Err(Error::with_reason(
+            ErrorKind::InvalidHeader,
+            ErrorReason::Wav(WavReason::AdpcmBlockAlign),
+        ));
     }
     let max = 2 + (block_align - MS_HEADER * channels) * 2 / channels;
     let extra = &params.extra_data;

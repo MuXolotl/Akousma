@@ -129,10 +129,12 @@ impl<R: Seek> Seek for ScopedReader<R> {
 
 /// Passes every byte read from the source through a running [`Checksum`].
 ///
-/// Used to verify frame header and footer CRCs while the fields are parsed,
-/// without a second pass over the bytes. Only bytes actually returned by
-/// [`Read::read`] are fed to the checksum. Internal until the formats that
-/// need it (FLAC, MPEG) are supported.
+/// Verifies a CRC while the fields around it are parsed, without a second
+/// pass over the bytes; only bytes actually returned by [`Read::read`] are
+/// fed to the checksum. No shipped decoder uses it: the packet-based FLAC
+/// decoder verifies CRC-8 and CRC-16 over exact slices of the complete
+/// frame instead, and the adapter stays available for streaming readers
+/// that parse container fields as they go.
 #[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct CrcMonitorReader<R, C> {

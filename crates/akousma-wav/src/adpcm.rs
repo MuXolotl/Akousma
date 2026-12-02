@@ -16,7 +16,7 @@
 
 use akousma_core::audio::{AudioBuf, AudioPlanes};
 use akousma_core::codec::{CodecId, CodecParams, Decoder, Packet};
-use akousma_core::{DecodeOptions, Error, ErrorKind};
+use akousma_core::{DecodeOptions, Error, ErrorKind, ErrorReason, WavReason};
 
 /// Step sizes of the IMA ADPCM quantizer. The decoder reads [`IMA_DIFFS`],
 /// which is built from these steps; nothing else uses them.
@@ -81,8 +81,14 @@ impl BlockLayout {
     pub(crate) fn ima(params: &CodecParams) -> Result<Self, Error> {
         let channels = usize::from(params.channels);
         let block_align = usize::from(params.block_align);
-        if !(1..=64).contains(&channels) || block_align < IMA_HEADER * channels {
+        if !(1..=64).contains(&channels) {
             return Err(ErrorKind::InvalidHeader.into());
+        }
+        if block_align < IMA_HEADER * channels {
+            return Err(Error::with_reason(
+                ErrorKind::InvalidHeader,
+                ErrorReason::Wav(WavReason::AdpcmBlockAlign),
+            ));
         }
         let body = block_align - IMA_HEADER * channels;
         // Mono bodies may end in a partial word; with more channels only
@@ -313,7 +319,8 @@ fn ima_channel(
     let mut rest = rest.iter_mut();
     let group = IMA_HEADER * channels;
     'words: for words in block[group..].chunks(group) {
-        // A short last group of a mono block holds part of a word.
+        // The last group can be short: it holds part of a word of a mono
+        // block, and no word of this channel in a block with several.
         let Some(word) = words.get(IMA_HEADER * channel..) else {
             break;
         };

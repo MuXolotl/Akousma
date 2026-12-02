@@ -9,6 +9,45 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Add the `akousma-flac` crate and the optional `flac` feature: native FLAC
+  demuxing, frame decoding, seeking and checksum verification. A seek lands on
+  the nearest complete frame at or before the requested sample.
+- Parse Vorbis Comment fields and FLAC `PICTURE` metadata in `akousma-meta`.
+- Add typed `ErrorReason` and `ChecksumKind`, `IntegrityStatus::NotChecked`,
+  and public incremental CRC-8, CRC-16, CRC-32 and MD5 checksum types.
+- Add `Packet::checksum_verified`: a demuxer can hand the decoder a frame
+  checksum it already verified, and the decoder skips recomputing it.
+- Add `WavReason` and `ErrorReason::Wav`, naming the field behind a WAVE
+  format rejection. The error kind is unchanged; the reason adds detail.
+- Add `pcm::decode_interleaved_f32` and `pcm::decode_interleaved_f32_into`,
+  decoding a PCM or G.711 packet straight to interleaved `f32` without the
+  planar round-trip. `decode_file` and `decode_bytes` use the direct path:
+  about 1.7x faster end to end for 16-bit and float input, 24-bit about 1.2x,
+  bit-identical samples.
+- Add `MetadataLog::into_revisions`. `decode_file` and `decode_bytes` move the
+  metadata log and chapters out of the demuxer instead of cloning them, so a
+  stream with a multi-megabyte cover picture is no longer copied once per call.
+
+### Changed
+
+- `Decoder::finalize` takes `DecodeEnd` so callers distinguish a clean end of
+  stream from incomplete packet delivery.
+- `AudioBuf::copy_interleaved_f32` and `AudioBuf::copy_interleaved_i16` return
+  `Result<usize, Error>` instead of panicking on a short output slice: a short
+  buffer yields `ErrorKind::InvalidData` and is left untouched.
+
+### Performance
+
+- Stereo interleaving in `AudioBuf` is faster for every sample type and both
+  output forms: the stereo path is a single zipped loop that vectorizes. The
+  output is bit-identical.
+- `decode_file` and `decode_bytes` reserve the interleaved output up front when
+  the stream declares its length, capped at 2^29 samples with `try_reserve`, so
+  a corrupt header cannot force a big allocation. Long streams avoid geometric
+  growth; the samples are bit-identical.
+
 ---
 
 ## [0.1.1] — 2026-11-24
@@ -48,7 +87,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Packet-based decoding, seeking, gapless trimming and configurable packet, probe and metadata limits.
 - Tools for benchmarking, checking decoded output, comparing libraries and fuzzing; timed head-to-head runs rotate the order of in-process libraries to reduce timing bias.
 - A release workflow: it sets the version, waits for CI on the resulting commit and then tags, writes the release and publishes the four crates to crates.io in dependency order.
-- A generated [`COMPARISON.md`](COMPARISON.md) for a corpus of 40 WAVE files.
+- A generated [WAVE comparison](docs/comparison/wav.md) for a corpus of 40 files.
 
 ### Known limitations
 

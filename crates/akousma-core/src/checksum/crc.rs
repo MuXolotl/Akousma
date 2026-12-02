@@ -1,7 +1,7 @@
 //! Table-driven CRC-8, CRC-16 and CRC-32.
 //!
-//! CRC-16 and CRC-32 process four bytes per step with four lookup tables
-//! (slice-by-4); the remaining one to three bytes use the first table.
+//! CRC-16 processes eight bytes per step (slice-by-8) and CRC-32 four
+//! (slice-by-4); the remaining tail bytes use the first table.
 
 use super::Checksum;
 
@@ -16,7 +16,7 @@ const CRC32_POLY: u32 = 0x04C1_1DB7;
 const CRC32_POLY_REFLECTED: u32 = 0xEDB8_8320;
 
 static CRC8_TABLE: [u8; 256] = crc8_table();
-static CRC16_TABLES: [[u16; 256]; 4] = crc16_tables();
+static CRC16_TABLES: [[u16; 256]; 8] = crc16_tables();
 static CRC32_TABLES: [[u32; 256]; 4] = crc32_tables();
 static CRC32_REFLECTED_TABLES: [[u32; 256]; 4] = crc32_reflected_tables();
 
@@ -42,8 +42,8 @@ const fn crc8_table() -> [u8; 256] {
 
 /// `tables[0][b]` is the register after feeding byte `b` into a zero
 /// register; `tables[k][b]` additionally feeds `k` zero bytes.
-const fn crc16_tables() -> [[u16; 256]; 4] {
-    let mut tables = [[0u16; 256]; 4];
+const fn crc16_tables() -> [[u16; 256]; 8] {
+    let mut tables = [[0u16; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut reg = (i as u16) << 8;
@@ -60,7 +60,7 @@ const fn crc16_tables() -> [[u16; 256]; 4] {
         i += 1;
     }
     let mut k = 1;
-    while k < 4 {
+    while k < 8 {
         let mut i = 0;
         while i < 256 {
             let prev = tables[k - 1][i];
@@ -140,8 +140,8 @@ const fn crc32_reflected_tables() -> [[u32; 256]; 4] {
 ///
 /// Feeding the header followed by its stored CRC byte yields `0`.
 ///
-/// ```ignore
-/// use akousma_core::checksum::{Checksum, Crc8};
+/// ```
+/// use akousma_core::checksum::Crc8;
 ///
 /// let mut crc = Crc8::new();
 /// crc.update(b"123456789");
@@ -159,6 +159,11 @@ impl Crc8 {
     #[must_use]
     pub const fn new() -> Self {
         Self { state: 0 }
+    }
+
+    /// Feeds `bytes` into this checksum.
+    pub fn update(&mut self, bytes: &[u8]) {
+        <Self as Checksum>::update(self, bytes);
     }
 
     /// Returns the CRC of the bytes fed so far.
@@ -190,8 +195,8 @@ impl Checksum for Crc8 {
 /// (ISO/IEC 11172-3, 13818-7) start from `0xFFFF`. Feeding the protected bytes
 /// followed by the stored big-endian CRC yields `0` for both.
 ///
-/// ```ignore
-/// use akousma_core::checksum::{Checksum, Crc16};
+/// ```
+/// use akousma_core::checksum::Crc16;
 ///
 /// let mut flac = Crc16::flac();
 /// flac.update(b"123456789");
@@ -233,6 +238,11 @@ impl Crc16 {
         Self::with_init(0xFFFF)
     }
 
+    /// Feeds `bytes` into this checksum.
+    pub fn update(&mut self, bytes: &[u8]) {
+        <Self as Checksum>::update(self, bytes);
+    }
+
     /// Returns the CRC of the bytes fed so far.
     #[must_use]
     pub const fn value(&self) -> u16 {
@@ -248,16 +258,20 @@ impl Default for Crc16 {
 
 impl Checksum for Crc16 {
     fn update(&mut self, bytes: &[u8]) {
-        let [t0, t1, t2, t3] = &CRC16_TABLES;
+        let [t0, t1, t2, t3, t4, t5, t6, t7] = &CRC16_TABLES;
         let mut state = self.state;
-        let (quads, tail) = bytes.as_chunks::<4>();
-        for quad in quads {
-            let x = u32::from_be_bytes(*quad) ^ (u32::from(state) << 16);
-            let [b0, b1, b2, b3] = x.to_be_bytes();
-            state = t3[usize::from(b0)]
-                ^ t2[usize::from(b1)]
-                ^ t1[usize::from(b2)]
-                ^ t0[usize::from(b3)];
+        let (octets, tail) = bytes.as_chunks::<8>();
+        for octet in octets {
+            let x = u64::from_be_bytes(*octet) ^ (u64::from(state) << 48);
+            let [b0, b1, b2, b3, b4, b5, b6, b7] = x.to_be_bytes();
+            state = t7[usize::from(b0)]
+                ^ t6[usize::from(b1)]
+                ^ t5[usize::from(b2)]
+                ^ t4[usize::from(b3)]
+                ^ t3[usize::from(b4)]
+                ^ t2[usize::from(b5)]
+                ^ t1[usize::from(b6)]
+                ^ t0[usize::from(b7)];
         }
         for &byte in tail {
             let [hi, _] = state.to_be_bytes();
@@ -285,8 +299,8 @@ enum BitOrder {
 /// An Ogg page stores its CRC little-endian inside the header (bytes
 /// `22..26`); those four bytes must be fed as zeros when verifying.
 ///
-/// ```ignore
-/// use akousma_core::checksum::{Checksum, Crc32};
+/// ```
+/// use akousma_core::checksum::Crc32;
 ///
 /// let mut crc = Crc32::ieee();
 /// crc.update(b"The quick brown fox jumps over the lazy dog");
@@ -328,6 +342,11 @@ impl Crc32 {
             order: BitOrder::Reflected,
             xorout: u32::MAX,
         }
+    }
+
+    /// Feeds `bytes` into this checksum.
+    pub fn update(&mut self, bytes: &[u8]) {
+        <Self as Checksum>::update(self, bytes);
     }
 
     /// Returns the CRC of the bytes fed so far, with the final XOR applied.

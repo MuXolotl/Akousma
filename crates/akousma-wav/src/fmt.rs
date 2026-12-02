@@ -3,7 +3,7 @@
 
 use akousma_core::channel::ChannelMask;
 use akousma_core::codec::{CodecId, CodecParams};
-use akousma_core::{Error, ErrorKind};
+use akousma_core::{Error, ErrorKind, ErrorReason, WavReason};
 
 use crate::adpcm::BlockLayout;
 use crate::adpcm_ms;
@@ -115,8 +115,9 @@ impl Fields<'_> {
 /// Parses the payload of a `fmt ` chunk.
 pub(crate) fn parse(fmt: &[u8], big_endian: bool) -> Result<Format, Error> {
     let invalid = || Error::from(ErrorKind::InvalidHeader);
+    let wav = |reason| Error::with_reason(ErrorKind::InvalidHeader, ErrorReason::Wav(reason));
     if fmt.len() < FMT_MIN_LEN {
-        return Err(invalid());
+        return Err(wav(WavReason::TruncatedFmt));
     }
     let f = Fields {
         bytes: fmt,
@@ -128,11 +129,11 @@ pub(crate) fn parse(fmt: &[u8], big_endian: bool) -> Result<Format, Error> {
     let block_align = f.u16(12);
     let bits = f.u16(14);
     // Divisors are checked before any division.
-    if !(1..=64).contains(&channels)
-        || !(1..=MAX_SAMPLE_RATE).contains(&sample_rate)
-        || block_align == 0
-    {
+    if !(1..=64).contains(&channels) || !(1..=MAX_SAMPLE_RATE).contains(&sample_rate) {
         return Err(invalid());
+    }
+    if block_align == 0 {
+        return Err(wav(WavReason::ZeroBlockAlign));
     }
     let channels = channels as u8;
     let cb_size = if fmt.len() >= EXTENSION_OFFSET {

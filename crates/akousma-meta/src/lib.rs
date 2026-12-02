@@ -47,6 +47,7 @@ pub mod id3v2;
 pub mod lyrics3;
 pub mod riff;
 mod stream;
+pub mod vorbis;
 
 /// Byte order of multi-byte values.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

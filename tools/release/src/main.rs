@@ -18,7 +18,7 @@ const UNRELEASED: &str = "[Unreleased]";
 // `--locked` in CI: it pins the workspace crates by version, so a bump that
 // leaves them behind fails the next check with "lock file needs to be
 // updated". They are patched here, where both versions are known.
-const TOOL_PACKAGES: [&str; 2] = ["tools/benchmarks", "tools/headtohead"];
+const TOOL_PACKAGES: [&str; 2] = ["tools/benchmarks", "tools/comparison"];
 /// The repository every changelog link points at.
 const REPOSITORY: &str = "https://github.com/MuXolotl/Akousma";
 
@@ -589,10 +589,16 @@ mod tests {
     use super::*;
 
     fn names() -> Vec<String> {
-        ["akousma", "akousma-core", "akousma-meta", "akousma-wav"]
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect()
+        [
+            "akousma",
+            "akousma-core",
+            "akousma-flac",
+            "akousma-meta",
+            "akousma-wav",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
     }
 
     #[test]
@@ -624,9 +630,9 @@ mod tests {
 
     #[test]
     fn requirements_are_found_with_exact_offsets() {
-        let text = "[package]\nname = \"akousma-wav\"\n\n[dependencies]\nakousma-core = { version = \"0.1.0\", path = \"../akousma-core\" }\nakousma-meta = { version = \"0.1.0\", path = \"../akousma-meta\" }\nsymphonia = { version = \"0.6.1\" }\n";
+        let text = "[package]\nname = \"akousma\"\n\n[dependencies]\nakousma-core = { version = \"0.1.0\", path = \"../akousma-core\" }\nakousma-meta = { version = \"0.1.0\", path = \"../akousma-meta\" }\nakousma-wav = { version = \"0.1.0\", path = \"../akousma-wav\" }\nakousma-flac = { version = \"0.1.0\", path = \"../akousma-flac\" }\nsymphonia = { version = \"0.6.1\" }\n";
         let found = requirements(text, &names());
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 4);
         for requirement in &found {
             assert_eq!(requirement.old, "0.1.0");
             assert_eq!(&text[requirement.start..requirement.end], "0.1.0");
@@ -704,14 +710,22 @@ dependencies = [\n\
 ]\n\
 \n\
 [[package]]\n\
+name = \"akousma-flac\"\n\
+version = \"0.1.0\"\n\
+dependencies = [\n\
+ \"akousma-core\",\n\
+]\n\
+\n\
+[[package]]\n\
 name = \"extended\"\n\
 version = \"0.1.0\"\n\
 source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
         let out = set_lock_versions(lock, &names(), "0.1.1");
         assert!(out.contains("name = \"akousma-wav\"\nversion = \"0.1.1\""));
+        assert!(out.contains("name = \"akousma-flac\"\nversion = \"0.1.1\""));
         // A third-party crate that happens to share a version is not ours.
         assert!(out.contains("name = \"extended\"\nversion = \"0.1.0\""));
-        assert_eq!(out.matches("version = \"0.1.1\"").count(), 1);
+        assert_eq!(out.matches("version = \"0.1.1\"").count(), 2);
     }
 
     #[test]

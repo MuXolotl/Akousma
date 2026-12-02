@@ -1,0 +1,62 @@
+# FLAC comparison corpus: one file per format feature (subset testbench).
+# Source: ietf-wg-cellar/flac-test-files @ aa7b0c6cf32994c106ae517a08134c28a96ff5b2 (subset group).
+# Format: URL SHA-256. Downloaded, verified, used and deleted by --corpus; never
+# committed or redistributed. Licence is not a selection criterion (see PROVENANCE.md).
+# Hashes re-verified by cloning the repo at the pinned commit (2026-11-28).
+
+# Baseline: 16-bit 44.1 kHz stereo, default blocksize 4096.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/01%20-%20blocksize%204096.flac 02c7e60ae7788c2cb6898a0a46985d759f1e62482ddd965a374dfd09a2a8390f
+
+# 12-bit samples (unusual bit depth).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/22%20-%2012%20bit%20per%20sample.flac d9c385129c4253da4c0de34ed5b163b404523aa971773277b8b74ef92f7d4f44
+
+# Mono audio (1 channel).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/60%20-%20mono%20audio.flac 20539fbbd6ae28cea2b2182a4c60c6c70cbb710a136199fc83200c4e5fa00b1c
+
+# 5.1 surround (6 channels).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/41%20-%206%20channels%20%285.1%29.flac c12650fda54a384abf017d4b931491de043eaa7a815ae74c7a9b49d4087d6193
+
+# Non-standard sample rate 35467 Hz.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/19%20-%20samplerate%2035467Hz.flac 72ee52c82ee46eea28d659392ce75557e66df1051563fde1936d3e5a8fd8d2c2
+
+# High sample rate 192 kHz.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/33%20-%20samplerate%20192kHz.flac 4833aafc6a7d652bac05de6d304d3e63cc419a731df995b146d91294062bbcd0
+
+# Smallest blocksize (16 samples).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/03%20-%20blocksize%2016.flac 164d0747e8c4855407990182b784fcd7475da228bf20a6cff67e947c683959b3
+
+# High-resolution 24-bit 96 kHz, largest blocksize 16384.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/29%20-%20high%20resolution%20audio%2C%20blocksize%2016384.flac 7551605d8a90a7e74e788b31273493ce5e24059d839b1d44dbad89cf9fb132a5
+
+# All fixed predictors, including order 0.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/17%20-%20all%20fixed%20orders.flac d6f082cbbbcb03015f861b8fa30cf16708a62b85520905a126da28db29645feb
+
+# Maximum LPC order (32nd-order predictors).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/31%20-%20high%20resolution%20audio%2C%20using%20only%2032nd%20order%20predictors.flac caf84fbf740a98e3371a58df03422722a7d6058289b11a291f0b39103ea20133
+
+# Rice escape codes with maximum partition order 8.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/16%20-%20partition%20order%208%20containing%20escaped%20partitions.flac 5562cff546a1b0d93cea31c0c375c5df65658311de1fc3d322d14b8a2c5ac930
+
+# Wasted bits per sample.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/14%20-%20wasted%20bits.flac 58fa05681bd646168ea2a19bc9a6f4ee9d6de295fd832c1f70da1bdbf32d74cb
+
+# Only verbatim (uncompressed) subframes.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/15%20-%20only%20verbatim%20subframes.flac 80459f8ad5a9c7edf081a10f9269c55c29136749021e5a55483bc173aaaa82b0
+
+# Variable-blocksize stream (flake r264, current signalling).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/24%20-%20variable%20blocksize%20file%20created%20with%20flake%20revision%20264.flac c6664710c935e4d862ab04f146ddd7f6df9e2278b651c17a432934e61488eaf7
+
+# Predictor overflow check, 16-bit (needs 64-bit predictor arithmetic).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/61%20-%20predictor%20overflow%20check%2C%2016-bit.flac 9b15791a8b8ca14a6b9a2374ecf7c34be25bc7b9e64fa600eb5f7608194b0b61
+
+# STREAMINFO with no total sample count set.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/45%20-%20no%20total%20number%20of%20samples%20set.flac 336a18eb7a78f7fc0ab34980348e2895bc3f82db440a2430d9f92e996f889f9a
+
+# Extremely large SEEKTABLE metadata block.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/48%20-%20Extremely%20large%20SEEKTABLE.flac 4417aca6b5f90971c50c28766d2f32b3acaa7f9f9667bd313336242dae8b2531
+
+# Extremely large VORBISCOMMENT metadata block.
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/51%20-%20Extremely%20large%20VORBISCOMMENT.flac 033160e8124ed287b0b5d615c94ac4139477e47d6e4059b1c19b7141566f5ef9
+
+# PICTURE metadata block (JPEG).
+https://raw.githubusercontent.com/ietf-wg-cellar/flac-test-files/aa7b0c6cf32994c106ae517a08134c28a96ff5b2/subset/56%20-%20JPG%20PICTURE.flac 5cebe7a3710cf8924bd2913854e9ca60b4cd53cfee5a3af0c3c73fddc1888963

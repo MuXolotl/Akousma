@@ -19,7 +19,7 @@
 //! A finite `f64` beyond the `f32` range becomes infinite on conversion and
 //! is replaced in the same way.
 
-use crate::audio::{AudioBuf, AudioPlanes, Sample};
+use crate::audio::{AudioBuf, AudioPlanes, I16_TO_F32, I32_TO_F32, Sample};
 use crate::codec::{CodecId, CodecParams, Decoder, Packet};
 use crate::error::{Error, ErrorKind};
 use crate::options::DecodeOptions;
@@ -182,7 +182,7 @@ impl PcmDecoder {
     /// - [`ErrorKind::InvalidData`] if the channel count is not in `1..=64`,
     ///   the sample rate is zero, or `bits_per_sample` is zero or wider than
     ///   the decoded sample (8 for `PcmU8`, 16 for the other `I16` codecs,
-    ///   32 for the `I32` codecs).
+    ///   32 for the `I32` codecs, 64 for the float codecs).
     pub fn new(params: &CodecParams, options: &DecodeOptions) -> Result<Self, Error> {
         let width = sample_bytes(params.codec).ok_or(ErrorKind::UnsupportedCodec)?;
         let max_bits = match params.codec {
@@ -385,4 +385,215 @@ fn write<T: Sample, const W: usize, const F: usize>(
         }
     }
     Ok(())
+}
+
+/// Decodes one PCM packet straight into interleaved `f32` samples appended to
+/// `out`, bypassing the planar [`AudioBuf`] round-trip.
+///
+/// This is the fast path for callers that only want interleaved `f32`, the
+/// common playback layout: each sample is converted once, in place, instead
+/// of being written to planar samples and then interleaved. The result is
+/// bit-identical to [`PcmDecoder::decode`] followed by
+/// [`AudioBuf::copy_interleaved_f32`] with [`DecodeOptions::apply_trim`] set,
+/// including the packet's [`trim_start`](Packet::trim_start) and
+/// [`trim_end`](Packet::trim_end).
+///
+/// `out` is appended to, not cleared; samples already in it are kept.
+///
+/// ```
+/// use akousma_core::channel::ChannelMask;
+/// use akousma_core::codec::{CodecId, CodecParams, Packet};
+/// use akousma_core::pcm::decode_interleaved_f32;
+///
+/// let params = CodecParams {
+///     codec: CodecId::PcmS16Le,
+///     sample_rate: 44_100,
+///     channels: 2,
+///     channel_mask: ChannelMask::STEREO,
+///     bits_per_sample: 16,
+///     block_align: 4,
+///     delay: 0,
+///     padding: 0,
+///     total_frames: None,
+///     extra_data: Vec::new(),
+/// };
+/// let packet = Packet { data: vec![0, 0, 0, 0x40], ..Packet::default() };
+/// let mut out = Vec::new();
+/// decode_interleaved_f32(&params, &packet, &mut out).unwrap();
+/// assert_eq!(out, [0.0, 0.5]);
+/// ```
+///
+/// # Errors
+///
+/// [`ErrorKind::UnsupportedCodec`] for a codec outside [`PCM_CODECS`],
+/// [`ErrorKind::InvalidData`] for a zero channel count, and
+/// [`ErrorKind::CorruptFrame`] when `data` is not a whole number of frames.
+pub fn decode_interleaved_f32(
+    params: &CodecParams,
+    packet: &Packet,
+    out: &mut Vec<f32>,
+) -> Result<(), Error> {
+    let (window, kept, channels) = pcm_window(params, packet)?;
+    let base = out.len();
+    out.resize(base + kept * channels, 0.0);
+    write_interleaved_f32(params.codec, channels, window, &mut out[base..])
+}
+
+/// [`decode_interleaved_f32`] into a fixed slice instead of a growing `Vec`.
+///
+/// Writes the interleaved `f32` samples to the front of `out` and returns how
+/// many samples were written (`kept frames * channels`). `out` must hold at
+/// least that many samples; the rest is left untouched. The conversion and
+/// trim are identical to [`decode_interleaved_f32`].
+///
+/// # Errors
+///
+/// The same errors as [`decode_interleaved_f32`], plus
+/// [`ErrorKind::InvalidData`] when `out` is shorter than the decoded samples.
+pub fn decode_interleaved_f32_into(
+    params: &CodecParams,
+    packet: &Packet,
+    out: &mut [f32],
+) -> Result<usize, Error> {
+    let (window, kept, channels) = pcm_window(params, packet)?;
+    let needed = kept * channels;
+    let out = out.get_mut(..needed).ok_or(ErrorKind::InvalidData)?;
+    write_interleaved_f32(params.codec, channels, window, out)?;
+    Ok(needed)
+}
+
+/// Validates a PCM packet and returns its trimmed byte window, kept frame
+/// count and channel count, mirroring `PcmDecoder::decode` followed by
+/// `AudioBuf::apply_trim`.
+fn pcm_window<'a>(
+    params: &CodecParams,
+    packet: &'a Packet,
+) -> Result<(&'a [u8], usize, usize), Error> {
+    let width = sample_bytes(params.codec).ok_or(ErrorKind::UnsupportedCodec)?;
+    let channels = usize::from(params.channels);
+    let frame_bytes = width * channels;
+    if frame_bytes == 0 {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let data = &packet.data[..];
+    if !data.len().is_multiple_of(frame_bytes) {
+        return Err(ErrorKind::CorruptFrame.into());
+    }
+    let frames = data.len() / frame_bytes;
+    let start = usize::try_from(packet.trim_start).map_or(frames, |s| s.min(frames));
+    let rest = frames - start;
+    let end = usize::try_from(packet.trim_end).map_or(rest, |e| e.min(rest));
+    let kept = rest - end;
+    let window = &data[start * frame_bytes..(frames - end) * frame_bytes];
+    Ok((window, kept, channels))
+}
+
+/// Converts `data` to interleaved `f32` for `channels` channels, one pass.
+fn write_interleaved_f32(
+    codec: CodecId,
+    channels: usize,
+    data: &[u8],
+    out: &mut [f32],
+) -> Result<(), Error> {
+    match codec {
+        CodecId::PcmU8 => write_f32::<1, 2>(data, channels, out, |[b]| {
+            f32::from(i16::from((b ^ 0x80) as i8) << 8) * I16_TO_F32
+        }),
+        CodecId::G711Alaw => write_f32::<1, 2>(data, channels, out, |[b]| {
+            f32::from(ALAW_TO_I16[usize::from(b)]) * I16_TO_F32
+        }),
+        CodecId::G711Mulaw => write_f32::<1, 2>(data, channels, out, |[b]| {
+            f32::from(MULAW_TO_I16[usize::from(b)]) * I16_TO_F32
+        }),
+        CodecId::PcmS16Le => {
+            write_f32::<2, 4>(data, channels, out, |b| {
+                f32::from(i16::from_le_bytes(b)) * I16_TO_F32
+            });
+        }
+        CodecId::PcmS16Be => {
+            write_f32::<2, 4>(data, channels, out, |b| {
+                f32::from(i16::from_be_bytes(b)) * I16_TO_F32
+            });
+        }
+        CodecId::PcmS24Le => write_f32::<3, 6>(data, channels, out, |[a, b, c]| {
+            i32::from_le_bytes([0, a, b, c]) as f32 * I32_TO_F32
+        }),
+        CodecId::PcmS24Be => write_f32::<3, 6>(data, channels, out, |[a, b, c]| {
+            i32::from_be_bytes([a, b, c, 0]) as f32 * I32_TO_F32
+        }),
+        CodecId::PcmS32Le => {
+            write_f32::<4, 8>(data, channels, out, |b| {
+                i32::from_le_bytes(b) as f32 * I32_TO_F32
+            });
+        }
+        CodecId::PcmS32Be => {
+            write_f32::<4, 8>(data, channels, out, |b| {
+                i32::from_be_bytes(b) as f32 * I32_TO_F32
+            });
+        }
+        CodecId::PcmS64Le => write_f32::<8, 16>(data, channels, out, |b| {
+            (i64::from_le_bytes(b) >> 32) as i32 as f32 * I32_TO_F32
+        }),
+        CodecId::PcmS64Be => write_f32::<8, 16>(data, channels, out, |b| {
+            (i64::from_be_bytes(b) >> 32) as i32 as f32 * I32_TO_F32
+        }),
+        CodecId::PcmF32Le => {
+            write_f32::<4, 8>(data, channels, out, |b| sanitize(f32::from_le_bytes(b)))
+        }
+        CodecId::PcmF32Be => {
+            write_f32::<4, 8>(data, channels, out, |b| sanitize(f32::from_be_bytes(b)))
+        }
+        CodecId::PcmF64Le => {
+            write_f32::<8, 16>(data, channels, out, |b| {
+                sanitize(f64::from_le_bytes(b) as f32)
+            });
+        }
+        CodecId::PcmF64Be => {
+            write_f32::<8, 16>(data, channels, out, |b| {
+                sanitize(f64::from_be_bytes(b) as f32)
+            });
+        }
+        // `sample_bytes` already restricted the codec to `PCM_CODECS`.
+        _ => return Err(ErrorKind::UnsupportedCodec.into()),
+    }
+    Ok(())
+}
+
+/// Writes interleaved `f32` of `W`-byte samples (`F = 2 * W` per stereo frame)
+/// from `data` to `out`. Mono and stereo, almost all real files, use loops over
+/// fixed-size arrays the compiler vectorizes; other layouts are frame-major.
+fn write_f32<const W: usize, const F: usize>(
+    data: &[u8],
+    channels: usize,
+    out: &mut [f32],
+    convert: impl Fn([u8; W]) -> f32,
+) {
+    match channels {
+        1 => {
+            let (samples, _) = data.as_chunks::<W>();
+            for (o, &s) in out.iter_mut().zip(samples) {
+                *o = convert(s);
+            }
+        }
+        2 => {
+            let (frames, _) = data.as_chunks::<F>();
+            let (pairs, _) = out.as_chunks_mut::<2>();
+            for (frame, o) in frames.iter().zip(pairs) {
+                if let [a, b] = frame.as_chunks::<W>().0 {
+                    *o = [convert(*a), convert(*b)];
+                }
+            }
+        }
+        _ => {
+            let frame_bytes = W * channels;
+            for (frame, o) in data
+                .chunks_exact(frame_bytes)
+                .zip(out.chunks_exact_mut(channels))
+            {
+                for (c, s) in frame.as_chunks::<W>().0.iter().enumerate() {
+                    o[c] = convert(*s);
+                }
+            }
+        }
+    }
 }

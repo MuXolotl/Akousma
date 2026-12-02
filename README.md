@@ -9,16 +9,21 @@ code.
 
 | Container | Variants | Benchmarks | Comparison |
 | :--- | :--- | :---: | :---: |
-| WAVE | RIFF, RIFX, RF64, BW64, Sony Wave64 | [WAVE benchmarks](BENCHMARKS.md) | [WAVE comparison](COMPARISON.md) |
+| WAVE | RIFF, RIFX, RF64, BW64, Sony Wave64 | [WAVE benchmarks](docs/benchmarks/wav.md) | [WAVE comparison](docs/comparison/wav.md) |
+| FLAC | Native FLAC (`fLaC`, RFC 9639) | [FLAC benchmarks](docs/benchmarks/flac.md) | [FLAC comparison](docs/comparison/flac.md) |
 
-Codecs: integer PCM in 8-, 16-, 24-, 32- and 64-bit containers (WAVE also
-accepts supported non-byte-aligned widths), IEEE float (32 or 64 bits), G.711
-A-law and μ-law, IMA ADPCM, and Microsoft ADPCM. Integer decoding keeps at
-most 32 bits of precision; 64-bit samples are reduced to their most
-significant 32 bits.
+The `flac` feature is optional in the `akousma` facade; enable it with
+`cargo add akousma --features flac`.
+
+Codecs: FLAC (optional feature), integer PCM in 8-, 16-, 24-, 32- and 64-bit
+containers (WAVE also accepts supported non-byte-aligned widths), IEEE float
+(32 or 64 bits), G.711 A-law and μ-law, IMA ADPCM, and Microsoft ADPCM.
+Integer decoding keeps at most 32 bits of precision; 64-bit samples are reduced
+to their most significant 32 bits.
 
 Tags and metadata: ID3v1, ID3v2, APE, Lyrics3 v2.00 and WAVE metadata,
-including cover art and chapters.
+including cover art and chapters. Native FLAC streams also expose Vorbis
+comments and embedded pictures.
 
 ## Installation
 
@@ -27,7 +32,8 @@ cargo add akousma
 ```
 
 The other crates can be used on their own:
-`cargo add akousma-core`, `cargo add akousma-meta`, `cargo add akousma-wav`.
+`cargo add akousma-core`, `cargo add akousma-meta`, `cargo add akousma-wav`,
+and `cargo add akousma-flac`.
 
 ## Example
 
@@ -52,9 +58,8 @@ fn main() -> Result<(), akousma::Error> {
 
 `decode_file` holds the whole track in memory. To stream, open a demuxer with
 `akousma::default_probe()` and decode its packets with a decoder from
-`akousma::default_codecs()`; see `crates/akousma/examples/decode_wav.rs`.
-The source must be seekable. To decode a pipe or socket, first buffer its
-contents into a seekable reader such as a `Cursor`.
+`akousma::default_codecs()`; see `crates/akousma/examples/decode_wav.rs` and
+`crates/akousma/examples/decode_flac.rs`.
 
 ## Streaming with native sample planes
 
@@ -66,7 +71,7 @@ of the codec (`i16`, MSB-aligned `i32`, or `f32`). The 64-bit integer decoders
 keep only the most significant 32 bits.
 
 ```rust
-use akousma::{AudioBuf, DecodeOptions, DemuxOptions, Hint, Packet};
+use akousma::{AudioBuf, DecodeEnd, DecodeOptions, DemuxOptions, Hint, Packet};
 
 fn main() -> Result<(), akousma::Error> {
     let file = std::io::BufReader::new(std::fs::File::open("song.wav")?);
@@ -87,14 +92,14 @@ fn main() -> Result<(), akousma::Error> {
             let _exact = plane; // MSB-aligned, no rounding
         }
     }
-    decoder.finalize()?;
+    decoder.finalize(DecodeEnd::EndOfStream)?;
     Ok(())
 }
 ```
 
-See `crates/akousma/examples/decode_wav.rs` for a complete packet-by-packet
-decoder. The source must be seekable. To decode a pipe or socket, first buffer
-its contents into a seekable reader such as a `Cursor`.
+See `crates/akousma/examples/decode_wav.rs` and
+`crates/akousma/examples/decode_flac.rs` for complete packet-by-packet
+decoders.
 
 ## Format roadmap
 
@@ -103,7 +108,7 @@ its contents into a seekable reader such as a `Cursor`.
 | Core | Byte and bit readers, error and option types, time base, channel layout, audio buffer with gapless trimming, metadata model, format probing, PCM and G.711 decoding | `akousma-core` | Done | 0.1.0 |
 | Tags | ID3v1/ID3v2 and `TAG+`, APEv1/APEv2, Lyrics3v2, RIFF INFO | `akousma-meta` | Done | 0.1.0 |
 | WAV | RIFF, RIFX, RF64, BW64, Sony Wave64; PCM, IEEE float, G.711 A-law/mu-law, IMA and Microsoft ADPCM | `akousma-wav` | Done | 0.1.0 |
-| FLAC | Native FLAC (RFC 9639), Vorbis comments, pictures | `akousma-flac` | Planned | 0.2.0 |
+| FLAC | Native FLAC (RFC 9639), Vorbis comments, pictures | `akousma-flac` | Done | 0.2.0 |
 | MP3 | MPEG-1/2/2.5 Layer III with Xing, LAME and VBRI gapless information | `akousma-mp3` | Planned | 0.3.0 |
 | MP4 | MP4/M4A (ISO BMFF, fragmented MP4), ADTS; AAC-LC, ALAC | | Planned | later |
 | Ogg | Ogg container, Vorbis I | | Planned | later |

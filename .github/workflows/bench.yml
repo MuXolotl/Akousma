@@ -50,12 +50,60 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
       - name: Build
         run: cargo build --release --locked --manifest-path tools/benchmarks/Cargo.toml
-      - name: Run
-        run: cargo run --release --locked --manifest-path tools/benchmarks/Cargo.toml -- --out BENCHMARKS.md
+      # The binary fetches and SHA-256-verifies the pinned FLAC music corpus
+      # itself (tools/corpora/flac-music.txt via the shared corpus module) and
+      # writes each report to its default path docs/benchmarks/<format>.md.
+      - name: Run WAVE benchmarks
+        run: tools/benchmarks/target/release/akousma-benchmarks --format wav --include-synthetic
+      - name: Run FLAC benchmarks
+        run: tools/benchmarks/target/release/akousma-benchmarks --format flac
       - name: Write the summary
-        run: cat BENCHMARKS.md >> "$GITHUB_STEP_SUMMARY"
+        run: cat docs/benchmarks/wav.md docs/benchmarks/flac.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmarks
-          path: BENCHMARKS.md
+          path: docs/benchmarks/*.md
+          if-no-files-found: error
+
+  comparison:
+    name: Comparison
+    runs-on: ubuntu-latest
+    # Bit-exactness and speed ratios against the other decoders on the full
+    # pinned corpora; each value is the median of 100 timed runs.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust ${{ env.RUST_PINNED }}
+        run: |
+          rustup toolchain install "$RUST_PINNED" --profile minimal
+          rustup default "$RUST_PINNED"
+          rustc --version
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            tools/comparison/target/
+          key: ${{ runner.os }}-comparison-${{ env.RUST_PINNED }}-${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: ${{ runner.os }}-comparison-${{ env.RUST_PINNED }}-
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+      - name: Build
+        run: cargo build --release --locked --manifest-path tools/comparison/Cargo.toml
+      # Each suite fetches and SHA-256-verifies its own pinned corpus
+      # (tools/corpora/<suite>.txt) and writes the report to its default path
+      # docs/comparison/<format>.md.
+      - name: Run WAVE comparison
+        run: tools/comparison/target/release/akousma-comparison --format wav
+      - name: Run FLAC comparison
+        run: tools/comparison/target/release/akousma-comparison --format flac
+      - name: Write the summary
+        run: cat docs/comparison/wav.md docs/comparison/flac.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: comparison
+          path: docs/comparison/*.md
           if-no-files-found: error

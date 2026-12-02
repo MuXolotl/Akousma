@@ -4,7 +4,7 @@
 use std::io::Cursor;
 
 use akousma_core::probe::{Demuxer, Hint, Probe};
-use akousma_core::{CodecId, DemuxOptions, ErrorKind, FormatLimits};
+use akousma_core::{CodecId, DemuxOptions, ErrorKind, ErrorReason, FormatLimits, WavReason};
 use akousma_meta::anchors::TagScanner;
 use akousma_wav::WavContainer;
 
@@ -502,4 +502,23 @@ fn fmt_errors_carry_the_offset_of_the_chunk() {
         w64_chunk(b"data", &data16()),
     ]);
     assert_eq!(at(wave64), invalid(64));
+}
+
+#[test]
+fn wave64_adpcm_block_align_reason_survives() {
+    // The block-layout rejection is container-independent: a Wave64 IMA
+    // stream whose block is one byte short of the 4-byte mono header carries
+    // the same typed reason as the RIFF form, at the Wave64 `fmt ` payload
+    // offset (40-byte root header + 24-byte chunk header).
+    let mut f = fmt(0x11, 1, 8000, 3, 4);
+    f.extend_from_slice(&2u16.to_le_bytes());
+    f.extend_from_slice(&0u16.to_le_bytes());
+    let file = w64(&[w64_chunk(b"fmt ", &f), w64_chunk(b"data", &[0; 3])]);
+    let err = open(file).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::InvalidHeader);
+    assert_eq!(
+        err.reason,
+        Some(ErrorReason::Wav(WavReason::AdpcmBlockAlign))
+    );
+    assert_eq!(err.byte_offset, Some(64));
 }

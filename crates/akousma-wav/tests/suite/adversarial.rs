@@ -275,6 +275,18 @@ pub fn cases() -> Vec<Case> {
     ]);
     cases.push(rejects("channels_zero", file, ErrorKind::InvalidHeader));
 
+    // WAVE_FORMAT_FLAC carries arbitrary WAVE stream fragments, not complete
+    // FLAC frames. It remains unsupported until a packetizer exists.
+    let file = riff(&[
+        chunk(b"fmt ", &fmt(0xF1AC, 1, 8_000, 1, 8)),
+        chunk(b"data", &[0; 16]),
+    ]);
+    cases.push(rejects(
+        "wave_flac_without_packetizer",
+        file,
+        ErrorKind::UnsupportedFeature,
+    ));
+
     cases
 }
 

@@ -363,7 +363,10 @@ pub fn parse_extended(
     if !extension.starts_with(&EXTENDED_MAGIC) {
         return Err(Error::at(ErrorKind::InvalidHeader, 0));
     }
-    parse_fields(tag, Some(extension)).map_err(|err| Error::at(err.kind, EXTENDED_TAG_LEN as u64))
+    parse_fields(tag, Some(extension)).map_err(|err| Error {
+        byte_offset: Some(EXTENDED_TAG_LEN as u64),
+        ..err
+    })
 }
 
 /// Text of a fixed-size field and its optional continuation: each part ends

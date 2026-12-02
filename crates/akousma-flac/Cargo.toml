@@ -1,0 +1,23 @@
+[package]
+name = "akousma-flac"
+description = "Native FLAC demuxer and packet-based FLAC decoder in pure Rust"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/akousma-flac"
+keywords = ["audio", "flac", "decoder", "lossless"]
+categories = ["multimedia::audio", "multimedia::encoding", "parser-implementations"]
+
+[dependencies]
+akousma-core = { version = "0.1.1", path = "../akousma-core" }
+akousma-meta = { version = "0.1.1", path = "../akousma-meta" }
+
+[[test]]
+name = "suite"
+path = "tests/suite/main.rs"
+
+[package.metadata.docs.rs]
+all-features = true

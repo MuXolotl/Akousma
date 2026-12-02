@@ -19,8 +19,9 @@ cargo +nightly fuzz run $TARGET --fuzz-dir tools/fuzz -- \
 
 These options run for up to five minutes, treat an input taking over ten
 seconds as a timeout, and set a 2048 MB limit for the whole process. The
-`Fuzz` GitHub Actions workflow runs all three targets with these limits and
-keeps each target's working corpus between runs.
+`Fuzz` GitHub Actions workflow runs all three targets with the same timeout
+and memory limits and a 30-minute budget each, and keeps each target's
+working corpus between runs.
 
 ## Targets
 
@@ -43,6 +44,10 @@ keeps each target's working corpus between runs.
 `probe` and `seek` use the library's default limits, including a 16 MiB packet
 limit. The `tags` target calls tag parsers directly, without a media container.
 
+Both link the library with its `flac` feature, so `probe` and `seek` cover the
+WAVE family and native FLAC streams (frame headers, subframes, Rice residuals,
+LPC reconstruction, seek scans).
+
 ## Seeds and corpus
 
 Seeds for all three targets are committed under `seeds/`:
@@ -50,9 +55,15 @@ Seeds for all three targets are committed under `seeds/`:
 - `seeds/probe/` contains small WAVE files for PCM (8–32 bit), 32- and 64-bit
   float, A-law, μ-law, IMA and Microsoft ADPCM, WAVE_FORMAT_EXTENSIBLE, RIFX,
   RF64, BW64, Sony Wave64 and `LIST`, plus the cases from
-  `crates/akousma-wav/tests/suite/adversarial.rs`.
-- `seeds/seek/` contains the WAVE seeds after three seeks: accurate to frame
-  4096, coarse to frame 0, and accurate to `2^32 - 1` milliseconds.
+  `crates/akousma-wav/tests/suite/adversarial.rs`. It also contains synthetic
+  FLAC streams (`flac-*`): CONSTANT, VERBATIM and FIXED-with-Rice subframes at
+  16 and 24 bit, mono and stereo, plus one LPC-order-2 stream. The FLAC seeds
+  are generated, not downloaded; `crates/akousma/tests/flac_hardening.rs`
+  decodes every one of them and asserts its exact sample count, so a seed can
+  never silently rot into a file libFuzzer skips.
+- `seeds/seek/` contains the WAVE seeds and three of the FLAC seeds after the
+  same three seeks: accurate to frame 4096, coarse to frame 0, and accurate to
+  `2^32 - 1` milliseconds.
 - `seeds/tags/` contains valid examples for ID3v2.3, ID3v2.4, APEv2, ID3v1,
   ID3v1 with `TAG+`, Lyrics3 v2.00 and RIFF `INFO`, plus two files for the tag
   scanner: one with ID3v2 before audio and APE, Lyrics3 and ID3v1 after it;

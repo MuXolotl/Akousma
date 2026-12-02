@@ -8,7 +8,7 @@ fn main() {
     println!("cargo::rustc-env=BENCH_RUSTC={}", rustc.unwrap_or_default());
     let lock = std::fs::read_to_string("Cargo.lock").unwrap_or_default();
     let packages: Vec<_> = lock.split("[[package]]").collect();
-    let versions: Vec<_> = ["akousma", "symphonia", "hound"]
+    let versions: Vec<_> = ["akousma", "symphonia", "claxon", "hound"]
         .iter()
         .map(|name| {
             let wanted = format!("name = \"{name}\"");

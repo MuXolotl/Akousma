@@ -3,7 +3,9 @@
 
 use akousma_core::codec::{CodecParams, Decoder};
 use akousma_core::probe::Demuxer;
-use akousma_core::{ChannelMask, CodecId, DecodeOptions, DemuxOptions, ErrorKind};
+use akousma_core::{
+    ChannelMask, CodecId, DecodeOptions, DemuxOptions, ErrorKind, ErrorReason, WavReason,
+};
 use akousma_wav::AdpcmMsDecoder;
 
 use crate::common::{chunk, decode, drain, fmt, fmt_extensible, open, open_with, riff, subtype};
@@ -377,10 +379,19 @@ fn ms_adpcm_custom_coeffs_odd_spb_and_i64_safety() {
 
     // More than two channels.
     let file = ms_file(3, 63, &[], &[0; 63]);
-    assert_eq!(open(file).unwrap_err().kind, ErrorKind::UnsupportedFeature);
+    let err = open(file).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::UnsupportedFeature);
+    assert_eq!(
+        err.reason,
+        Some(ErrorReason::Wav(WavReason::MsAdpcmChannels))
+    );
     let err =
         AdpcmMsDecoder::new(&ms_params(3, 63, Vec::new()), &DecodeOptions::new()).unwrap_err();
     assert_eq!(err.kind, ErrorKind::UnsupportedFeature);
+    assert_eq!(
+        err.reason,
+        Some(ErrorReason::Wav(WavReason::MsAdpcmChannels))
+    );
 
     // One frame per block: only sample 2.
     let mut decoder = AdpcmMsDecoder::new(
@@ -545,4 +556,30 @@ fn ms_adpcm_ffmpeg_vector() {
     assert_eq!(planes[0].len(), 11_132);
     assert_eq!(planes[1].len(), 11_132);
     assert_eq!(fnv1a(&planes), 0xA032_A5B7_1D44_B3D8);
+}
+
+#[test]
+fn adpcm_block_align_below_header_is_typed() {
+    // IMA: a block smaller than the 4-byte header per channel. Mono needs 4,
+    // stereo 8; one byte short of each is the same typed rejection.
+    for (ch, align) in [(1u16, 3u16), (2, 7)] {
+        let file = ima_file(ch, align, 0, &vec![0; usize::from(align)], None);
+        let err = open(file).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::InvalidHeader);
+        assert_eq!(
+            err.reason,
+            Some(ErrorReason::Wav(WavReason::AdpcmBlockAlign))
+        );
+    }
+
+    // Microsoft ADPCM: a block smaller than the 7-byte header per channel.
+    for (ch, align) in [(1u16, 6u16), (2, 13)] {
+        let file = ms_file(ch, align, &[], &vec![0; usize::from(align)]);
+        let err = open(file).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::InvalidHeader);
+        assert_eq!(
+            err.reason,
+            Some(ErrorReason::Wav(WavReason::AdpcmBlockAlign))
+        );
+    }
 }

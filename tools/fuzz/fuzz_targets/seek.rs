@@ -6,8 +6,8 @@
 //! position is taken modulo twice the length of the track plus one when the
 //! length is known, so that most seeks land inside the track and some past
 //! its end. Before the seeks two packets are read; after each successful seek
-//! the decoder is reset and three packets are read; at the end the track is
-//! read to its end and the decoder is finalized.
+//! the decoder is reset and three packets are read. The final read may reach
+//! EOF, but finalization is incomplete because earlier packets may be omitted.
 
 #![no_main]
 
@@ -15,7 +15,7 @@ mod common;
 
 use std::time::Duration;
 
-use akousma::{SeekMode, SeekTarget};
+use akousma::{DecodeEnd, SeekMode, SeekTarget};
 
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     let Some((&count, rest)) = data.split_first() else {
@@ -57,7 +57,6 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
             session.read(3);
         }
     }
-    if session.read(usize::MAX) {
-        let _ = session.decoder.finalize();
-    }
+    let _ = session.read(usize::MAX);
+    let _ = session.decoder.finalize(DecodeEnd::Incomplete);
 });

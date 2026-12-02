@@ -13,7 +13,9 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
-akousma = { path = "../../crates/akousma" }
+# The `flac` feature keeps the native FLAC paths inside the `probe` and
+# `seek` targets; without it they only ever see the WAVE family.
+akousma = { path = "../../crates/akousma", features = ["flac"] }
 akousma-meta = { path = "../../crates/akousma-meta" }
 libfuzzer-sys = "0.4"
 

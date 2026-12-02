@@ -4,7 +4,9 @@
 use akousma_core::audio::AudioBuf;
 use akousma_core::channel::ChannelMask;
 use akousma_core::codec::{CodecId, CodecParams, Decoder, Packet};
-use akousma_core::pcm::{ALAW_TO_I16, MULAW_TO_I16, PCM_CODECS, PcmDecoder, sample_bytes};
+use akousma_core::pcm::{
+    ALAW_TO_I16, MULAW_TO_I16, PCM_CODECS, PcmDecoder, decode_interleaved_f32, sample_bytes,
+};
 use akousma_core::{DecodeOptions, ErrorKind};
 
 fn params(codec: CodecId, channels: u8, bits: u8) -> CodecParams {
@@ -199,7 +201,7 @@ fn layouts_one_to_eight_channels() {
         assert_eq!(buf.frames(), frames);
         assert_eq!(buf.channels(), channels);
         let mut interleaved = vec![0i16; samples.len()];
-        buf.copy_interleaved_i16(&mut interleaved);
+        buf.copy_interleaved_i16(&mut interleaved).unwrap();
         assert_eq!(interleaved, samples, "{channels} channels");
     }
 }
@@ -271,4 +273,117 @@ fn buffer_reuse_trim_and_errors() {
             .all(|&codec| sample_bytes(codec).is_some())
     );
     assert_eq!(decoder.params().codec, CodecId::PcmS16Le);
+}
+
+#[test]
+fn direct_interleaved_f32_matches_planar_round_trip() {
+    // For every PCM codec, several layouts and trim windows, the direct path
+    // is bit-identical to decode() + copy_interleaved_f32() (apply_trim set).
+    fn depth(codec: CodecId) -> u8 {
+        match codec {
+            CodecId::PcmU8 => 8,
+            CodecId::PcmS16Le | CodecId::PcmS16Be | CodecId::G711Alaw | CodecId::G711Mulaw => 16,
+            _ => 32,
+        }
+    }
+    for &codec in PCM_CODECS {
+        let width = sample_bytes(codec).unwrap();
+        for channels in [1u8, 2, 3, 6] {
+            let frames = 17usize;
+            let mut data: Vec<u8> = (0..frames * width * usize::from(channels))
+                .map(|i| ((i * 37 + 11) % 251) as u8)
+                .collect();
+            // Float codecs: inject a NaN and an infinity to exercise sanitize.
+            if matches!(codec, CodecId::PcmF32Le | CodecId::PcmF32Be) {
+                let be = matches!(codec, CodecId::PcmF32Be);
+                let put = |data: &mut [u8], off: usize, v: u32| {
+                    let b = if be { v.to_be_bytes() } else { v.to_le_bytes() };
+                    data[off..off + 4].copy_from_slice(&b);
+                };
+                put(&mut data, 0, f32::NAN.to_bits());
+                if data.len() >= 8 {
+                    put(&mut data, 4, f32::INFINITY.to_bits());
+                }
+            }
+            for (trim_start, trim_end) in [
+                (0u32, 0u32),
+                (1, 1),
+                (3, 2),
+                (0, 50),
+                (50, 0),
+                (u32::MAX, u32::MAX),
+            ] {
+                let p = params(codec, channels, depth(codec));
+                let packet = Packet {
+                    data: data.clone(),
+                    trim_start,
+                    trim_end,
+                    ..Packet::default()
+                };
+                let mut decoder = PcmDecoder::new(&p, &DecodeOptions::new()).unwrap();
+                let mut buf = empty_buf();
+                decoder.decode(&packet, &mut buf).unwrap();
+                let mut expected = vec![0f32; buf.samples()];
+                buf.copy_interleaved_f32(&mut expected).unwrap();
+                // A sentinel proves the direct path appends rather than clears.
+                let mut got = vec![123.0f32];
+                decode_interleaved_f32(&p, &packet, &mut got).unwrap();
+                let label = format!("{codec:?} {channels}ch trim {trim_start}/{trim_end}");
+                assert_eq!(got.len(), 1 + expected.len(), "{label}");
+                assert_eq!(got[0], 123.0, "{label}");
+                assert!(
+                    got[1..]
+                        .iter()
+                        .zip(&expected)
+                        .all(|(a, b)| a.to_bits() == b.to_bits()),
+                    "{label} not bit-exact"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn direct_interleaved_f32_errors_and_append() {
+    let p = params(CodecId::PcmS16Le, 2, 16);
+    let mut out = Vec::new();
+    // Half a frame is corrupt and leaves `out` untouched.
+    let packet = Packet {
+        data: vec![0; 6],
+        ..Packet::default()
+    };
+    assert_eq!(
+        decode_interleaved_f32(&p, &packet, &mut out)
+            .unwrap_err()
+            .kind,
+        ErrorKind::CorruptFrame
+    );
+    assert!(out.is_empty());
+    // Zero channels and a non-PCM codec are rejected.
+    assert_eq!(
+        decode_interleaved_f32(
+            &params(CodecId::PcmS16Le, 0, 16),
+            &Packet::default(),
+            &mut out
+        )
+        .unwrap_err()
+        .kind,
+        ErrorKind::InvalidData
+    );
+    assert_eq!(
+        decode_interleaved_f32(&params(CodecId::Flac, 2, 16), &Packet::default(), &mut out)
+            .unwrap_err()
+            .kind,
+        ErrorKind::UnsupportedCodec
+    );
+    // An empty packet appends nothing; a real one appends after existing data.
+    decode_interleaved_f32(&p, &Packet::default(), &mut out).unwrap();
+    assert!(out.is_empty());
+    out.push(9.0);
+    let packet = Packet {
+        data: vec![0, 0, 0, 0x40],
+        ..Packet::default()
+    };
+    decode_interleaved_f32(&p, &packet, &mut out).unwrap();
+    assert_eq!(out, [9.0, 0.0, 0.5]);
 }

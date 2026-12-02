@@ -2,7 +2,7 @@
 
 use std::io::{Read, Seek, SeekFrom};
 
-use akousma_core::codec::{CodecParams, Packet, Track, TrackFlags};
+use akousma_core::codec::{CodecId, CodecParams, Packet, Track, TrackFlags};
 use akousma_core::io::ByteReader;
 use akousma_core::meta::{Chapter, MetadataBudget, MetadataLog};
 use akousma_core::probe::Demuxer;
@@ -129,7 +129,8 @@ impl<R: Read + Seek> WavDemuxer<R> {
     /// - [`ErrorKind::InvalidHeader`] if the stream does not start with a
     ///   WAVE header, has a root size too small for the form type, has no
     ///   `fmt ` or `data` chunk, has a chunk that crosses the declared end of
-    ///   the container and is not fully present in the source, has an RF64 or
+    ///   the container and is not fully present in the source (a trailing
+    ///   chunk after the audio ends the walk instead, above), has an RF64 or
     ///   BW64 `fmt ` or `data` chunk before
     ///   `ds64` or a 32-bit size of `0xFFFF_FFFF` not resolved by `ds64`, or
     ///   has invalid format fields.
@@ -171,6 +172,9 @@ impl<R: Read + Seek> WavDemuxer<R> {
         let Format { mut params, layout } = scan
             .format
             .ok_or(Error::at(ErrorKind::InvalidHeader, base))?;
+        if params.codec == CodecId::Flac {
+            return Err(ErrorKind::UnsupportedFeature.into());
+        }
         let (data_start, available) = scan.data.ok_or(Error::at(ErrorKind::InvalidHeader, base))?;
         let time_base = TimeBase::new(1, params.sample_rate).ok_or(ErrorKind::InvalidHeader)?;
         // A packet holds at least one frame or block, which must fit.
@@ -289,8 +293,8 @@ fn leading_id3v2<R: Read + Seek>(
     Ok(len)
 }
 
-/// Bytes before the root size field of the RIFF family: the magic and the
-/// size itself are what a Wave64 muxer that reused RIFF arithmetic subtracts.
+/// The magic and the size field of the RIFF family header: what a Wave64
+/// muxer that reused RIFF arithmetic subtracts from the whole stream.
 const RIFF_ROOT_PREFIX_LEN: u64 = 8;
 
 /// Resolves the size of a chunk of RF64 and BW64 from `ds64`.
@@ -570,6 +574,7 @@ impl<R: Read + Seek + Send> Demuxer for WavDemuxer<R> {
             trim_start,
             trim_end,
             data: core::mem::take(&mut packet.data),
+            checksum_verified: false,
         };
         self.next_byte += len as u64;
         self.next_frame = end;
@@ -606,10 +611,10 @@ impl<R: Read + Seek + Send> Demuxer for WavDemuxer<R> {
                     SeekMode::Accurate => (target - start) as u32,
                     SeekMode::Coarse => 0,
                 };
-                // A whole packet would decode up to `K` blocks before the
-                // first frame is out. Start with one block and double, so
-                // that a short read after the jump stays short and a long
-                // one is soon back at full packets.
+                // A whole packet would decode many blocks before its first
+                // frame is out. Start with one block and double, so that a
+                // short read after the jump stays short and a long one is
+                // soon back at full packets.
                 next_packet_bytes = Some(blocks.block_align as u64);
                 (start, index * blocks.block_align as u64, trim)
             }

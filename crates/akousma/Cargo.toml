@@ -19,15 +19,22 @@ default = ["wav"]
 # WAVE family: RIFF, RIFX, RF64, BW64 and Sony Wave64 with PCM, IEEE float,
 # G.711 and ADPCM.
 wav = ["dep:akousma-wav"]
+# Native FLAC demuxing and packet-based frame decoding.
+flac = ["dep:akousma-flac"]
 
 [dependencies]
 akousma-core = { version = "0.1.1", path = "../akousma-core" }
 akousma-meta = { version = "0.1.1", path = "../akousma-meta" }
 akousma-wav = { version = "0.1.1", path = "../akousma-wav", optional = true }
+akousma-flac = { version = "0.1.1", path = "../akousma-flac", optional = true }
 
 [[example]]
 name = "decode_wav"
 required-features = ["wav"]
+
+[[example]]
+name = "decode_flac"
+required-features = ["flac"]
 
 [[test]]
 name = "wav_suite"
@@ -36,3 +43,22 @@ required-features = ["wav"]
 [[test]]
 name = "zero_alloc"
 required-features = ["wav"]
+
+[[test]]
+name = "hardening"
+required-features = ["wav"]
+
+[[test]]
+name = "flac_feature"
+path = "tests/flac_feature.rs"
+required-features = ["flac"]
+
+[[test]]
+name = "flac_hardening"
+path = "tests/flac_hardening.rs"
+required-features = ["flac"]
+
+[[test]]
+name = "flac_boundaries"
+path = "tests/flac_boundaries.rs"
+required-features = ["flac"]

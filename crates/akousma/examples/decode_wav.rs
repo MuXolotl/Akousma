@@ -57,7 +57,7 @@ fn run(source: Box<dyn MediaSource>) -> Result<(), Error> {
     while demuxer.next_packet(&mut packet)? {
         decoder.decode(&packet, &mut buf)?;
         interleaved.resize(buf.samples(), 0.0);
-        buf.copy_interleaved_f32(&mut interleaved);
+        buf.copy_interleaved_f32(&mut interleaved)?;
         frames += buf.frames();
         peak = interleaved.iter().fold(peak, |peak, s| peak.max(s.abs()));
     }

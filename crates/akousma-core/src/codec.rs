@@ -184,6 +184,34 @@ pub struct Packet {
     pub trim_end: u32,
     /// Compressed bytes.
     pub data: Vec<u8>,
+    /// The demuxer verified the codec frame checksum covering `data`.
+    ///
+    /// A decoder may skip recomputing that frame checksum when this is true.
+    /// It must remain false when the packet was accepted by continuity or
+    /// another heuristic without a matching checksum.
+    ///
+    /// ```
+    /// use akousma_core::codec::Packet;
+    ///
+    /// let packet = Packet::default();
+    /// assert!(!packet.checksum_verified);
+    /// ```
+    pub checksum_verified: bool,
+}
+
+/// Whether every packet for a decoder's track was delivered before finalization.
+///
+/// ```
+/// use akousma_core::codec::DecodeEnd;
+///
+/// assert_ne!(DecodeEnd::EndOfStream, DecodeEnd::Incomplete);
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum DecodeEnd {
+    /// The demuxer reached a clean EOF after delivering every packet for this track.
+    EndOfStream,
+    /// Decoding stopped early, failed, or a packet was intentionally omitted.
+    Incomplete,
 }
 
 /// A decoder of one codec: turns compressed packets into audio.
@@ -208,14 +236,24 @@ pub trait Decoder: Send {
     /// overlap of a transform codec), as needed after a seek.
     fn reset(&mut self);
 
-    /// Ends decoding and reports whether the decoded audio matched the
-    /// checksum of the whole stream, if the stream has one.
+    /// Ends decoding and reports the result of a whole-stream integrity check.
+    ///
+    /// Pass [`DecodeEnd::EndOfStream`] only after a clean demuxer EOF and after
+    /// delivering every packet for this track. Pass [`DecodeEnd::Incomplete`]
+    /// after early stopping, a read or decode error, or intentionally omitting
+    /// any packet. A decoder with a present checksum returns
+    /// [`IntegrityStatus::NotChecked`] when complete continuous coverage cannot
+    /// be established; a decoder without a whole-stream checksum returns
+    /// [`IntegrityStatus::NotPresent`]. The end signal does not prove that
+    /// decoding began at the start of the stream; the decoder checks that
+    /// separately.
     ///
     /// # Errors
     ///
-    /// [`ErrorKind::ChecksumMismatch`] if the stream checksum does not match
-    /// the decoded audio. No decoder in 0.1.0 returns this.
-    fn finalize(&mut self) -> Result<IntegrityStatus, Error> {
+    /// [`ErrorKind::ChecksumMismatch`] if a present checksum does not match
+    /// the decoded audio. The error's [`Error::reason`] identifies the failed
+    /// checksum. No built-in decoder currently returns this.
+    fn finalize(&mut self, _end: DecodeEnd) -> Result<IntegrityStatus, Error> {
         Ok(IntegrityStatus::NotPresent)
     }
 }
@@ -406,7 +444,10 @@ mod tests {
         decoder.decode(&packet, &mut out).unwrap();
         assert_eq!(out.plane::<i16>(0), Some(&[1, 2, 3][..]));
         decoder.reset();
-        assert_eq!(decoder.finalize(), Ok(IntegrityStatus::NotPresent));
+        assert_eq!(
+            decoder.finalize(DecodeEnd::EndOfStream),
+            Ok(IntegrityStatus::NotPresent)
+        );
     }
 
     #[test]

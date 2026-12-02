@@ -2,7 +2,7 @@
 
 use akousma_core::pcm::{ALAW_TO_I16, MULAW_TO_I16};
 use akousma_core::probe::Demuxer;
-use akousma_core::{ChannelMask, CodecId, ErrorKind};
+use akousma_core::{ChannelMask, CodecId, ErrorKind, ErrorReason, WavReason};
 
 use crate::common::{chunk, chunk_be, decode, fmt, fmt_extensible, open, riff, subtype, wave};
 
@@ -290,4 +290,32 @@ fn g711_alaw_and_mulaw_bit_exact() {
         (MULAW_TO_I16[0x00], MULAW_TO_I16[0x7F], MULAW_TO_I16[0xFF]),
         (-32124, 0, 0)
     );
+}
+
+#[test]
+fn fmt_rejections_carry_typed_reasons() {
+    // A `fmt ` shorter than the 16-byte fixed header.
+    let short = file(&fmt(1, 1, 8000, 2, 16)[..15], &[0, 0]);
+    let err = open(short).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::InvalidHeader);
+    assert_eq!(err.reason, Some(ErrorReason::Wav(WavReason::TruncatedFmt)));
+
+    // An empty `fmt ` payload is the same rejection.
+    let empty = file(&[], &[0, 0]);
+    assert_eq!(
+        open(empty).unwrap_err().reason,
+        Some(ErrorReason::Wav(WavReason::TruncatedFmt))
+    );
+
+    // `nBlockAlign` of zero: frames cannot be cut.
+    let zero = file(&fmt(1, 1, 8000, 0, 16), &[0, 0]);
+    let err = open(zero).unwrap_err();
+    assert_eq!(err.kind, ErrorKind::InvalidHeader);
+    assert_eq!(
+        err.reason,
+        Some(ErrorReason::Wav(WavReason::ZeroBlockAlign))
+    );
+
+    // The reason survives the byte offset the demuxer attaches.
+    assert!(err.byte_offset.is_some());
 }

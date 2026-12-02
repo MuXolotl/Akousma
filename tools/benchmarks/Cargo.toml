@@ -1,6 +1,6 @@
 [package]
 name = "akousma-benchmarks"
-description = "Decoding speed of akousma against symphonia, hound and the ffmpeg CLI"
+description = "Decoding speed of akousma against symphonia, claxon, hound and the ffmpeg CLI"
 version = "0.0.0"
 edition = "2024"
 rust-version = "1.88"
@@ -11,6 +11,7 @@ publish = false
 [workspace]
 
 [dependencies]
-akousma = { path = "../../crates/akousma" }
+akousma = { path = "../../crates/akousma", features = ["flac"] }
+claxon = "0.4.3"
 hound = "3.5"
-symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "adpcm"] }
+symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "adpcm", "flac"] }

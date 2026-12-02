@@ -10,12 +10,19 @@ not write files.
 | Feature | Containers |
 | :--- | :--- |
 | `wav` (default) | RIFF, RIFX, RF64, BW64, Sony Wave64 |
+| `flac` (optional) | Native FLAC (`fLaC`) |
 
 Audio codecs:
 
 - PCM: unsigned 8-bit; signed 16-, 24-, 32- and 64-bit in both byte orders.
 - IEEE float: 32- and 64-bit in both byte orders.
 - G.711 A-law and μ-law, IMA ADPCM, Microsoft ADPCM.
+- Native FLAC frame decoding when the `flac` feature is enabled.
+
+The `flac` feature is optional; enable it with `features = ["flac"]`. The
+native demuxer emits one complete FLAC frame per packet, with timestamps and
+durations in sample frames. `WAVE_FORMAT_FLAC` is not supported: WAVE packet
+fragments are not complete FLAC frames and no packetizer is provided.
 
 The ADPCM decoders follow the specification rather than the fastest published
 variant, and the difference is audible in the last bits, not in the formula's
@@ -37,7 +44,8 @@ Lyrics3 v2.00 at the end) are read for every format. Malformed tags are ignored.
 the source fails or ends early while a tag is being read, opening the file
 returns that source error. WAVE files can also contain `LIST`/`INFO` fields,
 embedded ID3v2 tags, the broadcast extension (`bext`), sampler and loop chunks,
-and cue points used as chapters.
+and cue points used as chapters. Native FLAC metadata blocks can provide
+Vorbis comments and embedded pictures.
 
 ## Decoding a whole file
 
@@ -77,7 +85,7 @@ contents into a seekable reader such as a `Cursor`.
 use std::fs::File;
 use std::io::BufReader;
 
-use akousma::{AudioBuf, ChannelMask, DecodeOptions, DemuxOptions, Hint, Packet};
+use akousma::{AudioBuf, ChannelMask, DecodeEnd, DecodeOptions, DemuxOptions, Hint, Packet};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let probe = akousma::default_probe();
@@ -93,14 +101,67 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut packet = Packet::default();
     let mut interleaved = Vec::new();
     while probed.demuxer.next_packet(&mut packet)? {
+        if packet.track_id != track.id {
+            continue;
+        }
         decoder.decode(&packet, &mut buf)?;
         interleaved.resize(buf.samples(), 0.0);
-        buf.copy_interleaved_f32(&mut interleaved);
+        buf.copy_interleaved_f32(&mut interleaved)?;
         // `interleaved` holds the samples of this packet.
     }
+    decoder.finalize(DecodeEnd::EndOfStream)?;
     println!("{} packets of {}", probed.format, track.params.sample_rate);
     Ok(())
 }
+```
+
+## Stream integrity
+
+Call [`Decoder::finalize`] with [`DecodeEnd::EndOfStream`] only after a clean
+EOF and after delivering every packet for the selected track. Pass
+[`DecodeEnd::Incomplete`] after early stopping, a read or decode error, or
+omitting any packet. Reaching EOF after a seek does not prove that the whole
+stream was decoded continuously.
+
+A decoder that supports a whole-stream checksum reports
+[`IntegrityStatus::VerifiedOk`] when it matches, [`IntegrityStatus::NotPresent`]
+when the stream has no checksum, and [`IntegrityStatus::NotChecked`] when the
+check is disabled or complete coverage was not established. A mismatch is
+[`ErrorKind::ChecksumMismatch`] with a typed [`Error::reason`] such as
+[`ErrorReason::Checksum`] and a [`ChecksumKind`].
+
+Demuxers that verify a codec frame checksum mark [`Packet::checksum_verified`].
+A decoder may then skip that frame checksum; the flag is never set for
+continuity-only packet boundaries. Whole-stream checksums remain controlled by
+[`DecodeOptions::verify_checksums`].
+
+The [`checksum`] module exposes incremental `Crc8`, `Crc16`, `Crc32` and `Md5`
+checksums without requiring a trait import. `Md5::update_pcm` packs interleaved
+signed PCM for formats whose stream signature covers decoded samples.
+
+```rust
+use akousma::checksum::{Crc8, Md5};
+use akousma::{ChecksumKind, Error, ErrorKind, ErrorReason};
+
+let mut crc = Crc8::new();
+crc.update(b"123456789");
+assert_eq!(crc.value(), 0xF4);
+
+let mut md5 = Md5::new();
+md5.update_pcm(&[25588, 10416], 16).unwrap();
+assert_eq!(
+    md5.finalize(),
+    [
+        0x3E, 0x84, 0xB4, 0x18, 0x07, 0xDC, 0x69, 0x03, 0x07, 0x58, 0x6A, 0x3D, 0xAD, 0x1A,
+        0x2E, 0x0F,
+    ]
+);
+
+let mismatch = Error::with_reason(
+    ErrorKind::ChecksumMismatch,
+    ErrorReason::Checksum(ChecksumKind::StreamMd5),
+);
+assert_eq!(mismatch.reason, Some(ErrorReason::Checksum(ChecksumKind::StreamMd5)));
 ```
 
 Decoded samples use `i16` planes for 16-bit and narrower integer sources,
@@ -214,9 +275,9 @@ demuxer may stop scanning once it reaches the audio data.
   decode as 24-bit words in the most significant bits of the `i32` plane, the
   same values FFmpeg returns. The Microsoft text places the valid bits in the
   most significant part of the container, so the samples need no shift; a file
-  that stores them in the least significant bits instead decodes quietly and
-  looks like a header that lied, and the header alone cannot tell the two
-  apart.
+  that stores them in the least significant bits instead decodes without an
+  error and looks like a header that lied, and the header alone cannot tell
+  the two apart.
 - `LIST wavl`, the RIFF form that lists alternating `data` and `slnt` chunks,
   is not read: the file is rejected with an invalid header. The RIFF
   specification allows the form; writable audio that reaches this decoder in
@@ -227,6 +288,24 @@ demuxer may stop scanning once it reaches the audio data.
 this decoder does not guess, because a wrong guess silently shifts every sample
 after it.
 
+### FLAC stream boundaries
+
+- A frame that does not fit in `max_packet_bytes` fails with
+  [`ErrorKind::LimitExceeded`] at the position of the frame; a frame is never
+  split across packets.
+- The demuxer confirms a frame boundary with the CRC-16 of the preceding frame
+  or with the continuous sample number of the next frame, so a frame whose
+  CRC-16 is bad keeps its packet boundary when its sample number continues;
+  the decoder then reports the mismatch (see
+  [Stream integrity](#stream-integrity)).
+- A seek lands on the nearest complete frame at or before the requested
+  sample: the `SEEKTABLE` when the stream carries a usable entry, otherwise a
+  bounded search between frame positions.
+- The stream ends at the CRC-16 of its last frame. Opened directly, bytes
+  after it are read as part of the last packet and fail that frame's CRC-16;
+  through [`default_probe`], trailing tags that end the source are removed
+  before the demuxer sees them.
+
 ## Crates
 
 This crate re-exports the others. They can also be used on their own:
@@ -236,22 +315,25 @@ This crate re-exports the others. They can also be used on their own:
 | `akousma-core` | buffers, codec and container traits, readers, checksums, transforms, PCM decoder |
 | `akousma-meta` | tag parsers ([`tags`]) |
 | `akousma-wav` | WAVE demuxer and ADPCM decoders (`wav`) |
+| `akousma-flac` | Native FLAC demuxer and packet decoder (`flac`) |
 
 ## Publishing
 
-For maintainers. `akousma-meta`, `akousma-wav` and `akousma` depend on
-`akousma-core` (and on each other) by version, so `cargo publish` cannot
-publish the workspace in one command: until a dependency is on crates.io, the
-crates that need it fail with ``no matching package named `akousma-core`
-found``, and `--no-verify` does not help. Publish them in this order, waiting
-after each one until crates.io has indexed it:
+For maintainers. `akousma-meta`, `akousma-wav`, `akousma-flac` and
+`akousma` depend on `akousma-core` (and on each other) by version, so the
+workspace cannot be published in one command: until a dependency is on
+crates.io, the crates that need it fail with
+`no matching package named akousma-core found`; `--no-verify` does not help.
+Publish them in this order, waiting after each one until crates.io has indexed
+it:
 
 1. `akousma-core`
 2. `akousma-meta`
 3. `akousma-wav`
-4. `akousma`
+4. `akousma-flac`
+5. `akousma`
 
-The crates require each other as `0.1.0`, which accepts any 0.1.x, so a 0.1.x
+The crates require each other as `0.1.1`, which accepts any 0.1.x, so a 0.1.x
 fix of one crate reaches users through `cargo update`. To make the fixed
 version the minimum, raise the requirement in every crate after it in this
 list and publish the whole chain again, in the same order.

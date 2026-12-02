@@ -37,8 +37,8 @@
 //! **Budget.** Every scan takes from the [`MetadataBudget`] of the source,
 //! which the container's metadata shares afterwards. With
 //! [`DemuxOptions::read_metadata`], the whole stored size of every tag read
-//! is taken from its bytes before the tag is read, and one entry per field,
-//! picture and chapter kept.
+//! is taken from its bytes, and one entry per field, picture and chapter
+//! kept.
 //!
 //! Whether an APEv2 or a Lyrics3 v2.00 tag is one depends on its items (an
 //! orphan footer that points into the audio data is not), so without
@@ -50,9 +50,10 @@
 //! and the bytes that no rule needs (pictures and other binary values, the
 //! text of Lyrics3 fields) are skipped by seeking. An ID3v2 tag is bounded
 //! by its header and an ID3v1 tag (with a `TAG+` extension) has a fixed
-//! size: without `read_metadata` they are neither read nor counted. The
-//! reads of fixed size (headers and footers, ID3v1 and `TAG+` tags, the
-//! window searched for a Lyrics3 v1.00 tag) are never counted.
+//! size: without `read_metadata`, an ID3v2 tag is not read beyond its
+//! header, and an ID3v1 tag is read only as that fixed size. The reads of
+//! fixed size (headers and footers, ID3v1 and `TAG+` tags, the window
+//! searched for a Lyrics3 v1.00 tag) are never counted.
 //!
 //! A tag that does not fit in the budget is [`ErrorKind::LimitExceeded`]:
 //! unlike a malformed tag it is not ignored, so a file never plays with
@@ -248,9 +249,13 @@ fn tolerate<T>(result: Result<T, Error>) -> Result<Option<T>, Error> {
 
 /// Moves the offset of `err` by `base` bytes.
 fn shift(err: Error, base: u64) -> Error {
-    match err.byte_offset {
-        Some(offset) => Error::at(err.kind, offset.saturating_add(base)),
-        None => Error::at(err.kind, base),
+    let offset = match err.byte_offset {
+        Some(offset) => offset.saturating_add(base),
+        None => base,
+    };
+    Error {
+        byte_offset: Some(offset),
+        ..err
     }
 }
 

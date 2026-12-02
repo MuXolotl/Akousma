@@ -7,14 +7,18 @@ use std::fs::File;
 use std::io::{BufReader, Cursor};
 use std::path::Path;
 
+pub use akousma_core::checksum;
 pub use akousma_core::meta::{Chapter, MetadataLog, MetadataRevision};
 pub use akousma_core::{
-    AudioBuf, AudioPlanes, ChannelMask, ChannelPosition, CodecId, CodecParams, CodecRegistry,
-    DecodeOptions, Decoder, DemuxOptions, Demuxer, Error, ErrorKind, FormatLimits, Hint,
-    IntegrityStatus, Packet, Probe, Probed, SeekMode, SeekTarget, SeekedTo, TimeBase, Track,
-    TrackFlags,
+    AudioBuf, AudioPlanes, ChannelMask, ChannelPosition, ChecksumKind, CodecId, CodecParams,
+    CodecRegistry, DecodeEnd, DecodeOptions, Decoder, DemuxOptions, Demuxer, Error, ErrorKind,
+    ErrorReason, FormatLimits, Hint, IntegrityStatus, Packet, Probe, Probed, SeekMode, SeekTarget,
+    SeekedTo, TimeBase, Track, TrackFlags, WavReason,
 };
 pub use akousma_core::{audio, channel, codec, io, meta, pcm, probe, units};
+/// The native FLAC demuxer and frame decoder (feature `flac`).
+#[cfg(feature = "flac")]
+pub use akousma_flac as flac;
 /// Tag parsers (ID3v1, ID3v2, APE, Lyrics3 v2.00, RIFF `INFO`).
 pub use akousma_meta as tags;
 /// The WAVE demuxer and the ADPCM decoders (feature `wav`).
@@ -23,7 +27,7 @@ pub use akousma_wav as wav;
 
 use akousma_core::codec::CodecDescriptor;
 use akousma_core::io::MediaSource;
-use akousma_core::pcm::{PCM_CODECS, PcmDecoder};
+use akousma_core::pcm::{PCM_CODECS, PcmDecoder, decode_interleaved_f32, sample_bytes};
 use akousma_meta::anchors::TagScanner;
 
 /// A [`Probe`] with every format enabled by the crate features and a scanner
@@ -41,6 +45,8 @@ pub fn default_probe() -> Probe {
     probe.set_anchor_scanner(Box::new(TagScanner));
     #[cfg(feature = "wav")]
     akousma_wav::register_demuxer(&mut probe);
+    #[cfg(feature = "flac")]
+    akousma_flac::register_demuxer(&mut probe);
     probe
 }
 
@@ -63,6 +69,8 @@ pub fn default_codecs() -> CodecRegistry {
     });
     #[cfg(feature = "wav")]
     akousma_wav::register_codecs(&mut registry);
+    #[cfg(feature = "flac")]
+    akousma_flac::register_codecs(&mut registry);
     registry
 }
 
@@ -154,6 +162,12 @@ pub fn decode_bytes(bytes: impl Into<Vec<u8>>) -> Result<DecodedAudio, Error> {
     decode_source(Cursor::new(bytes.into()), &Hint::new())
 }
 
+/// Upper bound of the up-front reservation for the interleaved output buffer
+/// in [`decode_source`]: 2^29 `f32` samples are 2 GiB of audio, more than a
+/// full CD album needs. A stream declaring more than this grows its buffer
+/// geometrically, as before.
+const PREALLOCATED_SAMPLES: usize = 1 << 29;
+
 fn decode_source<S: MediaSource + 'static>(source: S, hint: &Hint) -> Result<DecodedAudio, Error> {
     let Probed {
         mut demuxer,
@@ -165,6 +179,9 @@ fn decode_source<S: MediaSource + 'static>(source: S, hint: &Hint) -> Result<Dec
         .clone();
     let mut decoder = default_codecs().make(&track.params, &DecodeOptions::new())?;
     let params = &track.params;
+    // PCM and G.711 convert straight to interleaved f32, skipping the planar
+    // round-trip; other codecs decode to planar samples and interleave after.
+    let direct_pcm = sample_bytes(params.codec).is_some();
     let mut buf = AudioBuf::f32(
         params.channels.max(1),
         params.sample_rate,
@@ -172,21 +189,40 @@ fn decode_source<S: MediaSource + 'static>(source: S, hint: &Hint) -> Result<Dec
     )?;
     let mut packet = Packet::default();
     let mut samples = Vec::new();
+    // A stream that declares its length up front (FLAC `STREAMINFO`, WAVE
+    // `data` chunk) lets the interleaved buffer be reserved in one step
+    // instead of growing geometrically. The estimate is capped and the
+    // allocation is attempted with `try_reserve`: a corrupt header cannot
+    // force a big one, and a failed reservation just falls back to growth.
+    if let Some(estimate) = params
+        .total_frames
+        .and_then(|frames| usize::try_from(frames.saturating_mul(u64::from(params.channels))).ok())
+        .filter(|&estimate| estimate <= PREALLOCATED_SAMPLES)
+    {
+        let _ = samples.try_reserve(estimate);
+    }
     while demuxer.next_packet(&mut packet)? {
         if packet.track_id != track.id {
             continue;
         }
-        decoder.decode(&packet, &mut buf)?;
-        let start = samples.len();
-        samples.resize(start + buf.samples(), 0.0);
-        buf.copy_interleaved_f32(&mut samples[start..]);
+        if direct_pcm {
+            decode_interleaved_f32(params, &packet, &mut samples)?;
+        } else {
+            decoder.decode(&packet, &mut buf)?;
+            let start = samples.len();
+            samples.resize(start + buf.samples(), 0.0);
+            buf.copy_interleaved_f32(&mut samples[start..])?;
+        }
     }
-    decoder.finalize()?;
+    decoder.finalize(DecodeEnd::EndOfStream)?;
     Ok(DecodedAudio {
         format,
         params: track.params,
         samples,
-        metadata: demuxer.metadata().iter().cloned().collect(),
-        chapters: demuxer.chapters().to_vec(),
+        // The demuxer is dropped right here, so its metadata moves out
+        // instead of being cloned: a stream with a multi-megabyte cover
+        // picture would otherwise copy the whole picture once per call.
+        metadata: std::mem::take(demuxer.metadata()).into_revisions(),
+        chapters: std::mem::take(demuxer.chapters_mut()),
     })
 }

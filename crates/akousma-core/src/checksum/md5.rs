@@ -94,8 +94,8 @@ const PCM_STAGING_BYTES: usize = 960;
 /// The message length is counted in a `u64`, so streams longer than 512 MiB
 /// (2^32 bits) are handled.
 ///
-/// ```ignore
-/// use akousma_core::checksum::{Checksum, Md5};
+/// ```
+/// use akousma_core::checksum::Md5;
 ///
 /// let mut md5 = Md5::new();
 /// md5.update(b"message ");
@@ -128,6 +128,11 @@ impl Md5 {
         }
     }
 
+    /// Feeds arbitrary bytes into this digest.
+    pub fn update(&mut self, bytes: &[u8]) {
+        <Self as Checksum>::update(self, bytes);
+    }
+
     /// Feeds interleaved signed PCM samples packed as FLAC does for its
     /// `STREAMINFO` signature (RFC 9639 §8.2).
     ///
@@ -136,7 +141,7 @@ impl Md5 {
     /// little-endian two's complement bytes, so the upper bits carry the sign
     /// extension. This applies to 8-bit audio as well.
     ///
-    /// ```ignore
+    /// ```
     /// use akousma_core::checksum::Md5;
     ///
     /// // RFC 9639 Appendix D.1: one 16-bit stereo frame.
@@ -257,24 +262,26 @@ fn compress(state: &mut [u32; 4], block: &[u8; BLOCK_BYTES]) {
 
     let [mut a, mut b, mut c, mut d] = *state;
     // Round functions F, G, H, I and message index orders (RFC 1321 §3.4).
+    // Each round is a counted 16-step loop with constant message indices once
+    // unrolled, so the whole block compiles to straight-line rotates and adds.
     for i in 0..16 {
         let f = (b & c) | (!b & d);
-        (a, b, c, d) = (d, step(a, b, f, K[i], m[i], SHIFTS[0][i % 4]), b, c);
+        (a, b, c, d) = (d, step(a, b, f, K[i], m[i], SHIFTS[0][i & 3]), b, c);
     }
-    for (i, &k) in K.iter().enumerate().take(32).skip(16) {
+    for i in 0..16 {
         let f = (b & d) | (c & !d);
-        let g = (5 * i + 1) % 16;
-        (a, b, c, d) = (d, step(a, b, f, k, m[g], SHIFTS[1][i % 4]), b, c);
+        let g = (5 * (i + 16) + 1) & 15;
+        (a, b, c, d) = (d, step(a, b, f, K[i + 16], m[g], SHIFTS[1][i & 3]), b, c);
     }
-    for (i, &k) in K.iter().enumerate().take(48).skip(32) {
+    for i in 0..16 {
         let f = b ^ c ^ d;
-        let g = (3 * i + 5) % 16;
-        (a, b, c, d) = (d, step(a, b, f, k, m[g], SHIFTS[2][i % 4]), b, c);
+        let g = (3 * (i + 32) + 5) & 15;
+        (a, b, c, d) = (d, step(a, b, f, K[i + 32], m[g], SHIFTS[2][i & 3]), b, c);
     }
-    for (i, &k) in K.iter().enumerate().take(64).skip(48) {
+    for i in 0..16 {
         let f = c ^ (b | !d);
-        let g = (7 * i) % 16;
-        (a, b, c, d) = (d, step(a, b, f, k, m[g], SHIFTS[3][i % 4]), b, c);
+        let g = (7 * (i + 48)) & 15;
+        (a, b, c, d) = (d, step(a, b, f, K[i + 48], m[g], SHIFTS[3][i & 3]), b, c);
     }
 
     state[0] = state[0].wrapping_add(a);

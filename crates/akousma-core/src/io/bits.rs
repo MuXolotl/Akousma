@@ -275,7 +275,18 @@ impl<'a> BitReaderMsb<'a> {
     /// seen, which bounds the work on corrupt input. [`ErrorKind::UnexpectedEof`]
     /// if the input ends before the terminating `1`. On error the reader is
     /// unchanged.
+    #[inline]
     pub fn read_unary_zeros(&mut self, max_zeros: u32) -> Result<u32, Error> {
+        // Fast path: the terminating 1 is already among the readable loaded
+        // bits, so the count needs no refill and no saved state to restore.
+        let leading = self.bit_buf.leading_zeros();
+        if leading < self.bits_left && u64::from(leading) < self.bits_remaining() {
+            if leading > max_zeros {
+                return Err(ErrorKind::CorruptFrame.into());
+            }
+            self.consume_loaded(leading + 1);
+            return Ok(leading);
+        }
         let saved = (self.byte_pos, self.bit_buf, self.bits_left);
         let mut zeros = 0u64;
         loop {
@@ -748,6 +759,49 @@ mod tests {
         assert_eq!(r.read_bits(30).unwrap(), lsb_ref(&data, 82, 30));
         assert_eq!(r.skip_bits(209).unwrap_err().kind, ErrorKind::UnexpectedEof);
         assert_eq!(r.read_bits(16).unwrap(), lsb_ref(&data, 112, 16));
+    }
+
+    #[test]
+    fn unary_fast_path_matches_a_naive_scan() {
+        // Across many starting positions the terminating 1 is sometimes
+        // already loaded (fast path) and sometimes needs a refill (slow path);
+        // both must agree with a bit-by-bit scan, including the error kind and
+        // the final position.
+        let data = pattern(64);
+        let total = data.len() as u64 * 8;
+        for start in 0..48u64 {
+            for max_zeros in [0u32, 1, 7, 63, 1000] {
+                let mut zeros = 0u64;
+                let mut pos = start;
+                let reference = loop {
+                    if pos >= total {
+                        break Err(ErrorKind::UnexpectedEof);
+                    }
+                    if msb_bit(&data, pos) == 1 {
+                        break Ok(zeros as u32);
+                    }
+                    zeros += 1;
+                    pos += 1;
+                    if zeros > u64::from(max_zeros) {
+                        break Err(ErrorKind::CorruptFrame);
+                    }
+                };
+                let mut r = BitReaderMsb::new(&data);
+                r.skip_bits(start).unwrap();
+                let got = r.read_unary_zeros(max_zeros);
+                match (reference, got) {
+                    (Ok(z), Ok(g)) => {
+                        assert_eq!(z, g, "start {start}, max {max_zeros}");
+                        assert_eq!(r.bit_position(), start + u64::from(z) + 1);
+                    }
+                    (Err(e), Err(g)) => {
+                        assert_eq!(e, g.kind, "start {start}, max {max_zeros}");
+                        assert_eq!(r.bit_position(), start, "error must not move");
+                    }
+                    (a, b) => panic!("start {start}, max {max_zeros}: {a:?} vs {b:?}"),
+                }
+            }
+        }
     }
 
     #[test]

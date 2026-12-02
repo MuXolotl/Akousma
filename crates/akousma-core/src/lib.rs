@@ -10,7 +10,7 @@
 //!   lengths, [`ScopedReader`](io::ScopedReader), and the 64-bit bit readers
 //!   [`BitReaderMsb`](io::BitReaderMsb) and [`BitReaderLsb`](io::BitReaderLsb);
 //! * [`checksum`]: [`IntegrityStatus`], the outcome of a whole-stream
-//!   integrity check (the CRC and MD5 implementations are internal);
+//!   integrity check, and incremental CRC-8, CRC-16, CRC-32 and MD5 algorithms;
 //! * [`units`]: the rational [`TimeBase`] and the [`SeekIndex`](units::SeekIndex);
 //! * [`channel`] and [`audio`]: speaker positions and the planar [`AudioBuf`]
 //!   with an `O(1)` gapless trim window;
@@ -44,9 +44,11 @@ pub(crate) mod vlc;
 
 pub use audio::{AudioBuf, AudioPlanes};
 pub use channel::{ChannelMask, ChannelPosition};
-pub use checksum::IntegrityStatus;
-pub use codec::{CodecId, CodecParams, CodecRegistry, Decoder, Packet, Track, TrackFlags};
-pub use error::{Error, ErrorKind, IoErrorKind};
+pub use checksum::{Crc8, Crc16, Crc32, IntegrityStatus, Md5};
+pub use codec::{
+    CodecId, CodecParams, CodecRegistry, DecodeEnd, Decoder, Packet, Track, TrackFlags,
+};
+pub use error::{ChecksumKind, Error, ErrorKind, ErrorReason, IoErrorKind, WavReason};
 pub use options::{DecodeOptions, DemuxOptions, FormatLimits};
 pub use probe::{Demuxer, Hint, Probe, Probed};
 pub use units::{SeekMode, SeekTarget, SeekedTo, TimeBase};

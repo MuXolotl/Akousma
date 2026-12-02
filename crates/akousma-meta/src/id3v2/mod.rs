@@ -97,7 +97,8 @@ const FLAG_EXTENDED: u8 = 0x40;
 const FLAG_FOOTER: u8 = 0x10;
 
 /// Levels of frames: top-level frames, and the sub-frames of `CHAP` and
-/// `CTOC` frames. Sub-frames are never searched for chapters.
+/// `CTOC` frames. `CHAP` and `CTOC` frames found in the sub-frames are
+/// skipped without being stored, so chapters are never searched for deeper.
 const MAX_SUBFRAME_DEPTH: usize = 2;
 
 /// The 10-byte header of an ID3v2 tag.

@@ -1,6 +1,6 @@
 [package]
 name = "akousma-meta"
-description = "Read-only parsers of ID3v1, APE, Lyrics3 and RIFF INFO tags for the Akousma audio decoding library"
+description = "Read-only parsers of ID3, APE, Lyrics3, RIFF INFO, Vorbis Comment and FLAC picture metadata for Akousma"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

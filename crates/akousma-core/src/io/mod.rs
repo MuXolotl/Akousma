@@ -437,9 +437,9 @@ mod tests {
         assert_eq!(err.kind, ErrorKind::LimitExceeded);
         assert_eq!(reader.position(), 1000);
 
-        // Without a practical limit, a `u64::MAX` length is rejected where it
-        // does not fit in `usize`, and otherwise fails at the end of the data
-        // after the first reservation step.
+        // With the limit at `usize::MAX`, a `u64::MAX` length is rejected
+        // where it does not fit in `usize`, and otherwise fails at the end of
+        // the data after the first reservation step.
         let mut reader = ByteReader::new(TruncatedSource {
             available: 50,
             largest_request: 0,

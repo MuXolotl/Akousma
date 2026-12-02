@@ -381,6 +381,17 @@ impl MetadataLog {
     pub fn is_empty(&self) -> bool {
         self.revisions.is_empty()
     }
+
+    /// Consumes the log and returns the queued revisions, first to last.
+    ///
+    /// The revisions move out instead of being cloned: the queued vectors
+    /// give up their buffers, so the cost does not grow with the size of
+    /// the tags or the embedded pictures. Use this to hand a log to a
+    /// result struct when the log itself is about to be dropped.
+    #[must_use]
+    pub fn into_revisions(self) -> Vec<MetadataRevision> {
+        self.revisions.into_iter().collect()
+    }
 }
 
 /// What is left of the metadata limits of one source while its tag blocks
@@ -650,5 +661,37 @@ mod tests {
         assert_eq!(log.pop(), Some(revision(None, "container")));
         assert_eq!(log.pop(), Some(revision(Some(2), "chained")));
         assert!(log.is_empty());
+    }
+
+    #[test]
+    fn metadata_log_into_revisions_moves_out() {
+        let mut log = MetadataLog::new();
+        log.push(revision(None, "container"));
+        log.push(revision(Some(2), "chained"));
+        let mut leading = revision(None, "leading");
+        leading.visuals.push(Visual {
+            kind: VisualKind::FrontCover,
+            media_type: "image/jpeg".into(),
+            description: String::new(),
+            width: None,
+            height: None,
+            color_depth: None,
+            indexed_colors: None,
+            data: vec![0xAB; 64],
+        });
+        log.push_front(leading);
+
+        // The pattern the one-shot facade uses: the log moves out of the
+        // demuxer, the demuxer keeps an empty log, and the revisions move
+        // into the result instead of being cloned.
+        let revisions = std::mem::take(&mut log).into_revisions();
+        assert!(log.is_empty());
+        let ids: Vec<_> = revisions.iter().map(|r| r.track_id).collect();
+        assert_eq!(ids, [None, None, Some(2)]);
+        // The picture payload moved out with the revision, byte for byte.
+        assert_eq!(revisions[0].visuals[0].data, vec![0xAB; 64]);
+
+        // An empty log consumes into an empty vector.
+        assert!(MetadataLog::new().into_revisions().is_empty());
     }
 }

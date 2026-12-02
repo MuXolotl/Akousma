@@ -1,0 +1,5 @@
+# Small, representative FLAC benchmark corpus: URL SHA-256.
+# Two CC0-1.0 music tracks from SurendraS26/music @ 25afd419fd16908eec942b7096697f2225b488c6.
+# Downloaded once into the ignored tools/benchmarks/corpus/flac/ cache and verified on every run.
+https://raw.githubusercontent.com/SurendraS26/music/25afd419fd16908eec942b7096697f2225b488c6/Amethyst/Amethyst.flac 25b5a1cd9494deb23be82cb96ab0a41100a1e41db4ccb4ca4a3b8e2177bf00f5
+https://raw.githubusercontent.com/SurendraS26/music/25afd419fd16908eec942b7096697f2225b488c6/Midnight/Midnight.flac fdc9fcb0e5e055206cb03f57a09e6c2228125b44e8895b2e74ac93f231fe0b46
