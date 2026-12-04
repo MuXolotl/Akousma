@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "akousma"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "akousma-core",
  "akousma-flac",
@@ -14,11 +14,11 @@ dependencies = [
 
 [[package]]
 name = "akousma-core"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "akousma-flac"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "akousma-core",
  "akousma-meta",
@@ -26,14 +26,14 @@ dependencies = [
 
 [[package]]
 name = "akousma-meta"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "akousma-core",
 ]
 
 [[package]]
 name = "akousma-wav"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "akousma-core",
  "akousma-meta",
