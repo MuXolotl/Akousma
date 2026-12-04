@@ -31,7 +31,7 @@ and earlier use multiplication, while FFmpeg 8.1 and later use shift-add.
 | OS | windows x86_64 |
 | CPU | AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD, 12 logical CPUs |
 | rustc | rustc 1.100.0 (0ef1bc386 2026-11-09) |
-| Libraries | akousma 0.1.1, symphonia 0.6.1, hound 3.5.1, ffmpeg version 8.1.2 |
+| Libraries | akousma 0.2.0, symphonia 0.6.1, hound 3.5.1, ffmpeg version 8.1.2 |
 
 ## Coverage
 
@@ -93,47 +93,47 @@ nanoseconds per frame, lower is better. The `ffmpeg` column is end to end (proce
 
 | File | akousma | symphonia | hound | ffmpeg |
 |---|---:|---:|---:|---:|
-| 200828-005.wav | **2.55** | 8.20 | 15.19 | 69.73 |
-| 27bit-8kHz-noBext-mono.wav | **2.78** | 5.07 | — | 258.25 |
-| 4-bit-imaadpcm-8kHz-noBext-mono-reaper.wav | **2.79** | 3.80 | — | 224.44 |
-| 4bit-imaadpcm-8kHz-noBext-mono-encoded.wav | **3.34** | — | — | 266.93 |
-| 4bit-imaadpcm-8kHz-noBext-mono.wav | **1.72** | 2.49 | — | 241.25 |
-| 4ch.wav | **6.78** | 14.15 | 28.56 | 370.20 |
-| 6_Channel_ID.wav | **10.05** | 18.73 | 42.81 | 419.01 |
-| 8_Channel_ID.wav | **15.70** | 31.06 | 65.93 | 70.77 |
-| FLCL_Ending_My-short.wav | — | — | — | 47.19 |
-| M1F1-Alaw-AFsp.wav | **0.99** | 6.53 | — | 519.51 |
-| M1F1-AlawWE-AFsp.wav | **0.80** | — | — | 520.76 |
-| M1F1-float32-AFsp.wav | **1.05** | 3.22 | 7.82 | 517.89 |
-| M1F1-float32WE-AFsp.wav | **1.03** | 3.18 | 9.08 | 518.56 |
-| M1F1-float64-AFsp.wav | **7.29** | 14.47 | — | 533.27 |
-| M1F1-float64WE-AFsp.wav | **2.08** | 13.47 | — | 532.52 |
-| M1F1-int12-AFsp.wav | **0.72** | — | — | 687.62 |
-| M1F1-int12WE-AFsp.wav | **0.61** | 3.28 | — | 684.86 |
-| M1F1-int16WE-AFsp.wav | **0.60** | 3.39 | 10.32 | 684.48 |
-| M1F1-int24-AFsp.wav | **1.31** | 4.25 | 12.64 | 526.94 |
-| M1F1-int24WE-AFsp.wav | **1.30** | 4.21 | 12.66 | 525.03 |
-| M1F1-int32-AFsp.wav | **0.75** | 4.86 | 12.16 | 525.45 |
-| M1F1-int32WE-AFsp.wav | **0.74** | 3.23 | 12.29 | 525.02 |
-| M1F1-mulaw-AFsp.wav | **0.84** | 3.96 | — | 528.15 |
-| M1F1-mulawWE-AFsp.wav | **0.85** | — | — | 568.09 |
-| M1F1-uint8-AFsp.wav | **0.55** | 3.39 | 7.20 | 545.84 |
-| M1F1-uint8WE-AFsp.wav | **0.55** | 3.37 | 7.02 | 526.75 |
-| Pmiscck.wav | **111.11** | — | — | 1302644 |
-| Ptjunk.wav | **122.22** | — | — | 1304444 |
-| RF64-16bit-8kHz-stereo-reaper.wav | **0.50** | — | — | 211.38 |
-| RF64-64-bit-8kHz--mono-bext.wav | **1.03** | — | — | 259.62 |
-| RIFX-16bit-mono.wav | **0.53** | — | — | 297.11 |
-| Utopia%20Critical%20Stop.WAV | **1.72** | 2.74 | 5.37 | 6512 |
-| addf8-GSM-GW.wav | — | — | — | 519.50 |
-| infloop.wav | **0.41** | 2.00 | 3.80 | 862.26 |
-| mpeg-in-wave.wav | — | — | — | 1836 |
-| sample.wav | 3.32 | **3.10** | — | 57.46 |
-| w64-pcm16.w64 | **0.31** | — | — | 818.37 |
-| wrong-avg-byterate.wav | **0.80** | 2.12 | — | 3111 |
+| 200828-005.wav | **2.12** | 6.80 | 14.06 | 63.31 |
+| 27bit-8kHz-noBext-mono.wav | **1.87** | 3.86 | — | 229.09 |
+| 4-bit-imaadpcm-8kHz-noBext-mono-reaper.wav | **1.55** | 2.00 | — | 180.94 |
+| 4bit-imaadpcm-8kHz-noBext-mono-encoded.wav | **1.52** | — | — | 233.56 |
+| 4bit-imaadpcm-8kHz-noBext-mono.wav | **1.60** | 2.38 | — | 213.54 |
+| 4ch.wav | **6.21** | 11.38 | 26.71 | 355.09 |
+| 6_Channel_ID.wav | **8.72** | 15.97 | 39.86 | 389.13 |
+| 8_Channel_ID.wav | **14.73** | 28.49 | 61.93 | 61.21 |
+| FLCL_Ending_My-short.wav | — | — | — | 40.84 |
+| M1F1-Alaw-AFsp.wav | **0.79** | 4.73 | — | 460.55 |
+| M1F1-AlawWE-AFsp.wav | **0.76** | — | — | 458.55 |
+| M1F1-float32-AFsp.wav | **1.02** | 2.93 | 8.71 | 458.15 |
+| M1F1-float32WE-AFsp.wav | **1.01** | 2.92 | 8.68 | 459.29 |
+| M1F1-float64-AFsp.wav | **6.84** | 13.68 | — | 468.14 |
+| M1F1-float64WE-AFsp.wav | **1.85** | 13.05 | — | 466.25 |
+| M1F1-int12-AFsp.wav | **0.57** | — | — | 614.72 |
+| M1F1-int12WE-AFsp.wav | **0.59** | 3.12 | — | 613.59 |
+| M1F1-int16WE-AFsp.wav | **0.59** | 3.12 | 10.34 | 614.01 |
+| M1F1-int24-AFsp.wav | **1.27** | 4.00 | 12.03 | 464.24 |
+| M1F1-int24WE-AFsp.wav | **1.26** | 3.80 | 11.93 | 465.04 |
+| M1F1-int32-AFsp.wav | **0.74** | 3.14 | 11.28 | 465.27 |
+| M1F1-int32WE-AFsp.wav | **0.71** | 3.01 | 11.11 | 464.20 |
+| M1F1-mulaw-AFsp.wav | **0.80** | 3.75 | — | 458.94 |
+| M1F1-mulawWE-AFsp.wav | **0.76** | — | — | 459.07 |
+| M1F1-uint8-AFsp.wav | **0.54** | 3.23 | 6.84 | 462.09 |
+| M1F1-uint8WE-AFsp.wav | **0.54** | 3.24 | 6.84 | 462.04 |
+| Pmiscck.wav | **111.11** | — | — | 1155100 |
+| Ptjunk.wav | **111.11** | — | — | 1157967 |
+| RF64-16bit-8kHz-stereo-reaper.wav | **0.48** | — | — | 187.08 |
+| RF64-64-bit-8kHz--mono-bext.wav | **0.95** | — | — | 227.46 |
+| RIFX-16bit-mono.wav | **0.34** | — | — | 262.26 |
+| Utopia%20Critical%20Stop.WAV | **1.66** | 2.63 | 5.53 | 5762 |
+| addf8-GSM-GW.wav | — | — | — | 456.77 |
+| infloop.wav | **0.36** | 1.78 | 3.42 | 753.35 |
+| mpeg-in-wave.wav | — | — | — | 1613 |
+| sample.wav | 3.30 | **2.98** | — | 50.32 |
+| w64-pcm16.w64 | **0.29** | — | — | 730.41 |
+| wrong-avg-byterate.wav | **0.75** | 2.08 | — | 2740 |
 
-- `symphonia`: median `symphonia` / akousma ratio (ns per frame) 3.22, on 25 file(s) both decoded.
-- `hound`: median `hound` / akousma ratio (ns per frame) 9.22, on 15 file(s) both decoded.
+- `symphonia`: median `symphonia` / akousma ratio (ns per frame) 3.02, on 25 file(s) both decoded.
+- `hound`: median `hound` / akousma ratio (ns per frame) 9.49, on 15 file(s) both decoded.
 
 ## Sample difference
 

@@ -30,7 +30,7 @@ file. `claxon` reads native FLAC streams only (not Ogg-FLAC).
 | OS | windows x86_64 |
 | CPU | AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD, 12 logical CPUs |
 | rustc | rustc 1.100.0 (0ef1bc386 2026-11-09) |
-| Libraries | akousma 0.1.1, symphonia 0.6.1, claxon 0.4.3, ffmpeg version 8.1.2 |
+| Libraries | akousma 0.2.0, symphonia 0.6.1, claxon 0.4.3, ffmpeg version 8.1.2 |
 
 ## Coverage
 
@@ -73,28 +73,28 @@ nanoseconds per frame, lower is better. The `ffmpeg` column is end to end (proce
 
 | File | akousma | symphonia | claxon | ffmpeg |
 |---|---:|---:|---:|---:|
-| 01%20-%20blocksize%204096.flac | 28.33 | **24.39** | 30.18 | 56.69 |
-| 03%20-%20blocksize%2016.flac | 51.88 | 41.12 | **35.91** | 204.29 |
-| 14%20-%20wasted%20bits.flac | 27.92 | **22.96** | 27.76 | 78.70 |
-| 15%20-%20only%20verbatim%20subframes.flac | 20.33 | **17.10** | 24.44 | 65.73 |
-| 16%20-%20partition%20order%208%20containing%20escaped%20partitions.flac | 31.45 | **26.38** | — | 81.02 |
-| 17%20-%20all%20fixed%20orders.flac | 27.54 | **21.36** | 26.61 | 67.73 |
-| 19%20-%20samplerate%2035467Hz.flac | 30.05 | **24.96** | 30.47 | 52.20 |
-| 22%20-%2012%20bit%20per%20sample.flac | 28.57 | **23.05** | 27.63 | 72.59 |
-| 24%20-%20variable%20blocksize%20file%20created%20with%20flake%20revision%20264.flac | 30.42 | **25.72** | 30.11 | 30.85 |
-| 29%20-%20high%20resolution%20audio%2C%20blocksize%2016384.flac | 34.76 | **30.82** | 34.96 | 34.95 |
-| 31%20-%20high%20resolution%20audio%2C%20using%20only%2032nd%20order%20predictors.flac | 43.85 | **40.36** | 50.76 | 39.89 |
-| 33%20-%20samplerate%20192kHz.flac | 33.54 | **29.98** | 35.16 | 26.17 |
-| 41%20-%206%20channels%20%285.1%29.flac | 37.47 | 36.13 | **35.21** | 61.70 |
-| 45%20-%20no%20total%20number%20of%20samples%20set.flac | 30.69 | **23.47** | 29.29 | 53.45 |
-| 48%20-%20Extremely%20large%20SEEKTABLE.flac | 60.66 | 78.42 | **43.18** | 86.79 |
-| 51%20-%20Extremely%20large%20VORBISCOMMENT.flac | 95.07 | **67.65** | — | 676.20 |
-| 56%20-%20JPG%20PICTURE.flac | 28.19 | **21.73** | 27.27 | 73.62 |
-| 60%20-%20mono%20audio.flac | 6.26 | **6.07** | 6.12 | 58.03 |
-| 61%20-%20predictor%20overflow%20check%2C%2016-bit.flac | 9.83 | **8.47** | 9.22 | 59.73 |
+| 01%20-%20blocksize%204096.flac | **19.95** | 22.00 | 26.00 | 52.89 |
+| 03%20-%20blocksize%2016.flac | **31.06** | 38.29 | 31.59 | 173.88 |
+| 14%20-%20wasted%20bits.flac | **18.32** | 20.63 | 23.88 | 73.01 |
+| 15%20-%20only%20verbatim%20subframes.flac | **14.14** | 16.09 | 22.34 | 59.48 |
+| 16%20-%20partition%20order%208%20containing%20escaped%20partitions.flac | **22.72** | 23.70 | — | 71.02 |
+| 17%20-%20all%20fixed%20orders.flac | **19.51** | 20.11 | 23.73 | 61.61 |
+| 19%20-%20samplerate%2035467Hz.flac | **21.40** | 22.55 | 26.66 | 48.70 |
+| 22%20-%2012%20bit%20per%20sample.flac | **19.85** | 20.58 | 24.10 | 66.65 |
+| 24%20-%20variable%20blocksize%20file%20created%20with%20flake%20revision%20264.flac | **21.76** | 23.47 | 25.63 | 29.44 |
+| 29%20-%20high%20resolution%20audio%2C%20blocksize%2016384.flac | **27.04** | 28.28 | 30.77 | 33.02 |
+| 31%20-%20high%20resolution%20audio%2C%20using%20only%2032nd%20order%20predictors.flac | **35.72** | 38.08 | 47.28 | 38.30 |
+| 33%20-%20samplerate%20192kHz.flac | **25.91** | 27.93 | 30.78 | 24.76 |
+| 41%20-%206%20channels%20%285.1%29.flac | **29.85** | 32.39 | 29.93 | 56.34 |
+| 45%20-%20no%20total%20number%20of%20samples%20set.flac | 21.73 | **21.56** | 25.31 | 49.91 |
+| 48%20-%20Extremely%20large%20SEEKTABLE.flac | 47.19 | 74.45 | **37.80** | 81.30 |
+| 51%20-%20Extremely%20large%20VORBISCOMMENT.flac | 76.29 | **73.90** | — | 606.43 |
+| 56%20-%20JPG%20PICTURE.flac | **19.46** | 19.92 | 23.49 | 67.36 |
+| 60%20-%20mono%20audio.flac | **4.70** | 5.49 | 5.20 | 52.71 |
+| 61%20-%20predictor%20overflow%20check%2C%2016-bit.flac | **7.07** | 7.70 | 8.01 | 54.87 |
 
-- `symphonia`: median `symphonia` / akousma ratio (ns per frame) 0.84, on 19 file(s) both decoded.
-- `claxon`: median `claxon` / akousma ratio (ns per frame) 0.98, on 17 file(s) both decoded.
+- `symphonia`: median `symphonia` / akousma ratio (ns per frame) 1.08, on 19 file(s) both decoded.
+- `claxon`: median `claxon` / akousma ratio (ns per frame) 1.19, on 17 file(s) both decoded.
 
 ## Sample difference
 

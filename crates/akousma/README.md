@@ -333,7 +333,8 @@ it:
 4. `akousma-flac`
 5. `akousma`
 
-The crates require each other as `0.1.1`, which accepts any 0.1.x, so a 0.1.x
-fix of one crate reaches users through `cargo update`. To make the fixed
-version the minimum, raise the requirement in every crate after it in this
-list and publish the whole chain again, in the same order.
+Every release gives all five crates one version and makes each require the
+others at that version: the crates are versioned and released together. The
+release workflow (`.github/workflows/release.yml`) writes the version into the
+manifests, lock files and changelog, then publishes in this order and skips
+crates that crates.io already has at that version.

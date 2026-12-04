@@ -21,6 +21,9 @@ use crate::streaminfo::StreamInfo;
 const TRACK_ID: u32 = 0;
 const FLAC_MARKER: &[u8; 4] = b"fLaC";
 const FRAME_READ_CHUNK: usize = 8 * 1024;
+/// Bounds of the first read for a frame (see `FlacDemuxer::first_read`).
+const MIN_FRAME_READ: usize = 64;
+const MAX_FRAME_READ: usize = 64 * 1024;
 
 #[derive(Copy, Clone, Debug)]
 struct PendingFrame {
@@ -66,6 +69,10 @@ pub struct FlacDemuxer<R> {
     chapters: Vec<Chapter>,
     seektable: Vec<FlacSeekPoint>,
     packet_limit: usize,
+    /// Size of the first read for the next frame: the previous frame plus
+    /// room for the following header. Frames of one stream have similar
+    /// sizes, so most frames take one read without reading far past the end.
+    first_read: usize,
 }
 
 impl<R: Read + Seek> FlacDemuxer<R> {
@@ -191,6 +198,7 @@ impl<R: Read + Seek> FlacDemuxer<R> {
             chapters,
             seektable,
             packet_limit: options.limits.max_packet_bytes,
+            first_read: FRAME_READ_CHUNK,
         })
     }
 
@@ -213,7 +221,7 @@ impl<R: Read + Seek> FlacDemuxer<R> {
             .seek(SeekFrom::Start(current.position))
             .map_err(io_error)?;
         let capacity_limit = self.packet_limit.saturating_add(MAX_HEADER_LEN);
-        let mut input = [0u8; FRAME_READ_CHUNK];
+        let mut read_size = self.first_read;
         let mut scan_from = current.header.header_len.saturating_add(2);
         let fixed_block_size = u32::from(self.streaminfo.max_block_size);
         let expected_sample = current
@@ -231,21 +239,23 @@ impl<R: Read + Seek> FlacDemuxer<R> {
             if packet.data.len() >= capacity_limit {
                 return Err(Error::at(ErrorKind::LimitExceeded, current.position));
             }
-            let available = capacity_limit - packet.data.len();
-            let read_size = input.len().min(available);
-            let count = self
-                .reader
-                .read(&mut input[..read_size])
-                .map_err(io_error)?;
-            if count == 0 {
-                eof = true;
-            } else {
-                packet
-                    .data
-                    .try_reserve(count)
-                    .map_err(|_| Error::at(ErrorKind::LimitExceeded, current.position))?;
-                packet.data.extend_from_slice(&input[..count]);
-            }
+            let start = packet.data.len();
+            let size = read_size.min(capacity_limit - start);
+            read_size = FRAME_READ_CHUNK;
+            packet
+                .data
+                .try_reserve(size)
+                .map_err(|_| Error::at(ErrorKind::LimitExceeded, current.position))?;
+            packet.data.resize(start + size, 0);
+            let count = match self.reader.read(&mut packet.data[start..]) {
+                Ok(count) => count,
+                Err(error) => {
+                    packet.data.truncate(start);
+                    return Err(io_error(error));
+                }
+            };
+            packet.data.truncate(start + count);
+            eof = count == 0;
 
             loop {
                 let Some(sync) = frame::next_sync_byte(&packet.data, scan_from) else {
@@ -310,6 +320,10 @@ impl<R: Read + Seek> FlacDemuxer<R> {
                 return Err(Error::at(ErrorKind::LimitExceeded, current.position));
             }
             packet.data.truncate(frame_bytes);
+            self.first_read = frame_bytes
+                .saturating_add(frame_bytes / 8)
+                .saturating_add(MAX_HEADER_LEN)
+                .clamp(MIN_FRAME_READ, MAX_FRAME_READ);
             self.reader
                 .seek(SeekFrom::Start(next_frame.position))
                 .map_err(io_error)?;

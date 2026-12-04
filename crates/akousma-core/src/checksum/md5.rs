@@ -241,18 +241,18 @@ impl Checksum for Md5 {
     }
 }
 
-/// One MD5 operation: `b + ((a + f + k + m) <<< shift)`.
-#[inline]
-const fn step(a: u32, b: u32, f: u32, k: u32, m: u32, shift: u32) -> u32 {
-    b.wrapping_add(
-        a.wrapping_add(f)
-            .wrapping_add(k)
-            .wrapping_add(m)
-            .rotate_left(shift),
-    )
-}
-
 /// Applies the four rounds of RFC 1321 §3.4 to one 64-byte block.
+///
+/// Every step needs the `b` produced by the step before it. The round
+/// functions are written in equivalent forms in which only one or two
+/// operations wait for that `b`; the other operands are summed while it is
+/// still being computed:
+///
+/// * F: `d ^ (b & (c ^ d))`, equal to `(b & c) | (!b & d)`;
+/// * G: `(b & d) + (c & !d)`, equal to `(b & d) | (c & !d)` because the two
+///   terms share no set bit, so `c & !d` joins the early sum;
+/// * H: `b ^ (c ^ d)`;
+/// * I: `c ^ (b | !d)`, as printed in the RFC.
 fn compress(state: &mut [u32; 4], block: &[u8; BLOCK_BYTES]) {
     let mut m = [0u32; 16];
     let (words, _) = block.as_chunks::<4>();
@@ -261,27 +261,31 @@ fn compress(state: &mut [u32; 4], block: &[u8; BLOCK_BYTES]) {
     }
 
     let [mut a, mut b, mut c, mut d] = *state;
-    // Round functions F, G, H, I and message index orders (RFC 1321 §3.4).
     // Each round is a counted 16-step loop with constant message indices once
     // unrolled, so the whole block compiles to straight-line rotates and adds.
+    // `early` holds the operands that do not depend on the latest `b`.
     for i in 0..16 {
-        let f = (b & c) | (!b & d);
-        (a, b, c, d) = (d, step(a, b, f, K[i], m[i], SHIFTS[0][i & 3]), b, c);
+        let early = a.wrapping_add(K[i]).wrapping_add(m[i]);
+        let f = d ^ (b & (c ^ d));
+        (a, b, c, d) = (d, step(early, f, b, SHIFTS[0][i & 3]), b, c);
     }
     for i in 0..16 {
-        let f = (b & d) | (c & !d);
         let g = (5 * (i + 16) + 1) & 15;
-        (a, b, c, d) = (d, step(a, b, f, K[i + 16], m[g], SHIFTS[1][i & 3]), b, c);
+        let early = a
+            .wrapping_add(K[i + 16])
+            .wrapping_add(m[g])
+            .wrapping_add(c & !d);
+        (a, b, c, d) = (d, step(early, b & d, b, SHIFTS[1][i & 3]), b, c);
     }
     for i in 0..16 {
-        let f = b ^ c ^ d;
         let g = (3 * (i + 32) + 5) & 15;
-        (a, b, c, d) = (d, step(a, b, f, K[i + 32], m[g], SHIFTS[2][i & 3]), b, c);
+        let early = a.wrapping_add(K[i + 32]).wrapping_add(m[g]);
+        (a, b, c, d) = (d, step(early, b ^ (c ^ d), b, SHIFTS[2][i & 3]), b, c);
     }
     for i in 0..16 {
-        let f = c ^ (b | !d);
         let g = (7 * (i + 48)) & 15;
-        (a, b, c, d) = (d, step(a, b, f, K[i + 48], m[g], SHIFTS[3][i & 3]), b, c);
+        let early = a.wrapping_add(K[i + 48]).wrapping_add(m[g]);
+        (a, b, c, d) = (d, step(early, c ^ (b | !d), b, SHIFTS[3][i & 3]), b, c);
     }
 
     state[0] = state[0].wrapping_add(a);
@@ -290,9 +294,66 @@ fn compress(state: &mut [u32; 4], block: &[u8; BLOCK_BYTES]) {
     state[3] = state[3].wrapping_add(d);
 }
 
+/// Completes one step: `b + ((early + f) <<< shift)`, where `early` already
+/// holds `a`, the constant, the message word and any part of the round
+/// function that does not depend on `b`.
+#[inline]
+fn step(early: u32, f: u32, b: u32, shift: u32) -> u32 {
+    b.wrapping_add(early.wrapping_add(f).rotate_left(shift))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One block with the round functions exactly as printed in RFC 1321
+    /// §3.4: the reference for the rearranged forms in `compress`.
+    fn compress_reference(state: &mut [u32; 4], block: &[u8; BLOCK_BYTES]) {
+        let mut m = [0u32; 16];
+        for (dst, word) in m.iter_mut().zip(block.as_chunks::<4>().0) {
+            *dst = u32::from_le_bytes(*word);
+        }
+        let [mut a, mut b, mut c, mut d] = *state;
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((b & d) | (c & !d), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let rotated = a
+                .wrapping_add(f)
+                .wrapping_add(K[i])
+                .wrapping_add(m[g])
+                .rotate_left(SHIFTS[i / 16][i % 4]);
+            (a, b, c, d) = (d, b.wrapping_add(rotated), b, c);
+        }
+        for (word, value) in state.iter_mut().zip([a, b, c, d]) {
+            *word = word.wrapping_add(value);
+        }
+    }
+
+    #[test]
+    fn compress_matches_the_rfc_round_functions() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            seed ^= seed >> 12;
+            seed ^= seed << 25;
+            seed ^= seed >> 27;
+            seed.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        };
+        for _ in 0..2000 {
+            let mut block = [0u8; BLOCK_BYTES];
+            for byte in &mut block {
+                *byte = next() as u8;
+            }
+            let start = [next() as u32, next() as u32, next() as u32, next() as u32];
+            let (mut fast, mut reference) = (start, start);
+            compress(&mut fast, &block);
+            compress_reference(&mut reference, &block);
+            assert_eq!(fast, reference);
+        }
+    }
 
     fn hex(digest: [u8; 16]) -> String {
         digest.iter().map(|b| format!("{b:02x}")).collect()

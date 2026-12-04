@@ -37,11 +37,7 @@ pub(crate) fn decode_subframe(
             let value = bits.read_signed(u32::from(sample_bits))?;
             samples.fill(value);
         }
-        1 => {
-            for sample in samples.iter_mut() {
-                *sample = bits.read_signed(u32::from(sample_bits))?;
-            }
-        }
+        1 => read_verbatim(bits, samples, sample_bits)?,
         8..=12 => {
             let order = usize::from(kind - 8);
             if order > block_size {
@@ -81,6 +77,30 @@ pub(crate) fn decode_subframe(
     }
     #[cfg(debug_assertions)]
     validate_samples(samples, coded_bits)?;
+    Ok(())
+}
+
+/// Reads unencoded samples of `sample_bits` (`1..=33`) bits each, several at
+/// a time from one look-ahead window. A group that runs past the end of the
+/// input fails in `skip_bits`, as a one-sample read would.
+fn read_verbatim(
+    bits: &mut BitReaderMsb<'_>,
+    samples: &mut [i64],
+    sample_bits: u8,
+) -> Result<(), Error> {
+    let width = u32::from(sample_bits);
+    let per_window = (BitReaderMsb::MAX_PEEK_BITS / width) as usize;
+    let sign_shift = 64 - width;
+    for group in samples.chunks_mut(per_window) {
+        let group_bits = group.len() as u32 * width;
+        // The group's bits at the top of the word, first sample first.
+        let mut window = bits.peek_padded(group_bits) << (64 - group_bits);
+        for sample in group {
+            *sample = (window as i64) >> sign_shift;
+            window <<= width;
+        }
+        bits.skip_bits(u64::from(group_bits))?;
+    }
     Ok(())
 }
 
@@ -125,6 +145,47 @@ mod tests {
         let mut samples = [0i64; 2];
         decode_subframe(&mut bits, 2, 8, &mut samples).unwrap();
         assert_eq!(samples, [1, -1]);
+    }
+
+    #[test]
+    fn verbatim_groups_match_one_sample_reads() {
+        // xorshift64*: deterministic input without a dependency.
+        let mut state = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            state.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        };
+        for case in 0..4000u64 {
+            let width = (case % 33 + 1) as u8;
+            let count = (next() % 70) as usize;
+            let offset = (next() % 8) as u32;
+            let mut data = vec![0u8; (next() % 300) as usize];
+            data.iter_mut().for_each(|byte| *byte = next() as u8);
+
+            let mut reference = BitReaderMsb::new(&data);
+            let mut expected = vec![0i64; count];
+            let fits = reference
+                .read_bits(offset.min(data.len() as u32 * 8))
+                .is_ok()
+                && expected.iter_mut().all(|sample| {
+                    reference
+                        .read_signed(u32::from(width))
+                        .map(|v| *sample = v)
+                        .is_ok()
+                });
+
+            let mut bits = BitReaderMsb::new(&data);
+            bits.read_bits(offset.min(data.len() as u32 * 8)).unwrap();
+            let mut samples = vec![0i64; count];
+            let result = read_verbatim(&mut bits, &mut samples, width);
+            assert_eq!(result.is_ok(), fits, "case {case}");
+            if fits {
+                assert_eq!(samples, expected, "case {case}");
+                assert_eq!(bits.bit_position(), reference.bit_position(), "case {case}");
+            }
+        }
     }
 
     #[test]

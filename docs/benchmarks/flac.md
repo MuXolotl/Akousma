@@ -14,7 +14,7 @@ inputs because they measure time per frame, regardless of its size.
 | CPU | AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD, 12 logical CPUs |
 | rustc | rustc 1.100.0 (0ef1bc386 2026-11-09) |
 | Build | release |
-| Libraries | akousma 0.1.1, symphonia 0.6.1, claxon 0.4.3, ffmpeg version 8.1.2 |
+| Libraries | akousma 0.2.0, symphonia 0.6.1, claxon 0.4.3, ffmpeg version 8.1.2 |
 
 ## Capability matrix
 
@@ -33,25 +33,25 @@ inputs because they measure time per frame, regardless of its size.
 ## FLAC · decoding speed
 
 ns per frame, lower is better. **Bold** is the best value of a column.
-Ratios to akousma (other / akousma; lower is faster): symphonia 0.7, claxon 1.1–1.2.
+Ratios to akousma (other / akousma; lower is faster): symphonia 1.0, claxon 1.5.
 The ffmpeg row is end to end and is not comparable with the rest.
 
 | Implementation | Amethyst.flac | Midnight.flac |
 |---|---:|---:|
-| symphonia | **18.7** | **18.5** |
-| akousma | 25.4 | 25.5 |
-| claxon | 29.3 | 29.0 |
-| ffmpeg (CLI, end to end) | 24.4 | 24.0 |
+| symphonia | **18.6** | **18.5** |
+| akousma | 19.3 | 19.0 |
+| claxon | 28.6 | 28.5 |
+| ffmpeg (CLI, end to end) | 24.0 | 23.5 |
 
 ## FLAC · seek and read
 
 µs per jump, lower is better. **Bold** is the best value of a column.
-Ratios to akousma (other / akousma; lower is faster): symphonia 1.1.
+Ratios to akousma (other / akousma; lower is faster): symphonia 1.4–1.5.
 
 | Implementation | Amethyst.flac | Midnight.flac |
 |---|---:|---:|
-| akousma | **120** | **133** |
-| symphonia | 134 | 142 |
+| akousma | **91.6** | **102** |
+| symphonia | 133 | 141 |
 
 ## akousma only · cost of conversion to interleaved f32
 
@@ -59,8 +59,8 @@ Values are ns per frame; lower is faster.
 
 | Input | Decode only | Decode + interleaved f32 | Conversion share |
 |---|---:|---:|---:|
-| Amethyst.flac | 25.0 | 25.4 | 2 % |
-| Midnight.flac | 25.0 | 25.5 | 2 % |
+| Amethyst.flac | 18.9 | 19.3 | 2 % |
+| Midnight.flac | 18.5 | 19.0 | 3 % |
 
 ## Notes
 

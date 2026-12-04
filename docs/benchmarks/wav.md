@@ -14,7 +14,7 @@ inputs because they measure time per frame, regardless of its size.
 | CPU | AMD64 Family 25 Model 33 Stepping 2, AuthenticAMD, 12 logical CPUs |
 | rustc | rustc 1.100.0 (0ef1bc386 2026-11-09) |
 | Build | release |
-| Libraries | akousma 0.1.1, symphonia 0.6.1, hound 3.5.1, ffmpeg version 8.1.2 |
+| Libraries | akousma 0.2.0, symphonia 0.6.1, hound 3.5.1, ffmpeg version 8.1.2 |
 
 ## Capability matrix
 
@@ -37,28 +37,28 @@ inputs because they measure time per frame, regardless of its size.
 ## WAV · decoding speed
 
 ns per frame, lower is better. **Bold** is the best value of a column.
-Ratios to akousma (other / akousma; lower is faster): symphonia 1.5–11, hound 12–64.
+Ratios to akousma (other / akousma; lower is faster): symphonia 1.5–8.4, hound 12–53.
 The ffmpeg row is end to end and is not comparable with the rest.
 
 | Implementation | PCM 16-bit | PCM 24-bit | Float 32-bit | IMA ADPCM |
 |---|---:|---:|---:|---:|
-| akousma | **0.25** | **0.91** | **0.57** | **3.02** |
-| symphonia | 2.74 | 3.43 | 2.37 | 4.67 |
-| hound | 15.9 | 16.1 | 6.94 | — |
-| ffmpeg (CLI, end to end) | 32.0 | 13.9 | 14.3 | 25.9 |
+| akousma | **0.30** | **0.89** | **0.57** | **3.00** |
+| symphonia | 2.53 | 3.37 | 2.30 | 4.62 |
+| hound | 15.8 | 16.1 | 6.94 | — |
+| ffmpeg (CLI, end to end) | 31.0 | 13.1 | 13.3 | 24.8 |
 
 Output differences from akousma: `symphonia` on IMA ADPCM (multiply form, max abs diff 2.6e-3).
 
 ## WAV · seek and read
 
 µs per jump, lower is better. **Bold** is the best value of a column.
-Ratios to akousma (other / akousma; lower is faster): symphonia 1.9–4.3, hound 8.2–47.
+Ratios to akousma (other / akousma; lower is faster): symphonia 1.9–3.6, hound 8.2–41.
 
 | Implementation | PCM 16-bit | PCM 24-bit | Float 32-bit | IMA ADPCM |
 |---|---:|---:|---:|---:|
-| akousma | **1.37** | **3.94** | **2.64** | **12.4** |
-| symphonia | 5.85 | 7.48 | 5.28 | — |
-| hound | 64.7 | 66.1 | 21.7 | — |
+| akousma | **1.57** | **3.92** | **2.64** | **12.5** |
+| symphonia | 5.69 | 7.37 | 5.25 | — |
+| hound | 64.9 | 67.3 | 21.6 | — |
 
 ## akousma only · cost of conversion to interleaved f32
 
@@ -66,10 +66,10 @@ Values are ns per frame; lower is faster.
 
 | Input | Decode only | Decode + interleaved f32 | Conversion share |
 |---|---:|---:|---:|
-| WAV · PCM 16-bit | 0.27 | 0.25 | -8 % |
-| WAV · PCM 24-bit | 0.83 | 0.91 | 9 % |
-| WAV · Float 32-bit | 0.53 | 0.57 | 7 % |
-| WAV · IMA ADPCM | 2.80 | 3.02 | 7 % |
+| WAV · PCM 16-bit | 0.27 | 0.30 | 10 % |
+| WAV · PCM 24-bit | 0.83 | 0.89 | 7 % |
+| WAV · Float 32-bit | 0.54 | 0.57 | 5 % |
+| WAV · IMA ADPCM | 2.79 | 3.00 | 7 % |
 
 ## Notes
 

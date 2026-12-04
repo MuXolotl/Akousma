@@ -300,20 +300,24 @@ impl Decoder for FlacDecoder {
         }
         self.prepare_output(out)?;
         out.reset_window(header.block_size as usize)?;
-        let shift = u32::from(32 - self.params.bits_per_sample);
-        let limit = 1i64 << (self.params.bits_per_sample - 1);
-        let span = (limit as u64) << 1;
+        let bits = u32::from(self.params.bits_per_sample);
+        let shift = 32 - bits;
+        let limit = 1i64 << (bits - 1);
         for (channel_index, source) in self.channels.iter().enumerate() {
             let destination = out
                 .plane_mut::<i32>(channel_index)
                 .ok_or(ErrorKind::InvalidData)?;
+            // from is in [-limit, limit) exactly when from + limit, read as
+            // unsigned, has no bit at or above `bits` (no overflow). The bits
+            // of every sample are collected without a branch so that the loop
+            // vectorizes; one out-of-range sample rejects the whole frame.
+            let mut outside = 0u64;
             for (to, &from) in destination.iter_mut().zip(source) {
-                // from is in [-limit, limit) exactly when from + limit, read
-                // as unsigned, is below 2 * limit (one compare, no overflow).
-                if (from.wrapping_add(limit) as u64) >= span {
-                    return Err(ErrorKind::CorruptFrame.into());
-                }
+                outside |= from.wrapping_add(limit) as u64;
                 *to = (from as i32) << shift;
+            }
+            if outside >> bits != 0 {
+                return Err(ErrorKind::CorruptFrame.into());
             }
         }
         if self.apply_trim {

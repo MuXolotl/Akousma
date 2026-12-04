@@ -240,6 +240,7 @@ impl<'a> BitReaderMsb<'a> {
     ///
     /// [`ErrorKind::UnexpectedEof`] if fewer than `n` bits remain (the reader
     /// is unchanged).
+    #[inline]
     pub fn skip_bits(&mut self, n: u64) -> Result<(), Error> {
         if n > self.bits_remaining() {
             return Err(eof());

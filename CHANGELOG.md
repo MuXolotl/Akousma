@@ -9,6 +9,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Performance
+
+- FLAC decoding is faster: Rice-coded residuals and verbatim samples are read
+  several at a time from one bit-reader look-ahead window, decoded samples are
+  range-checked without a per-sample branch, and the demuxer sizes each frame
+  read from the previous frame instead of a fixed 8 KiB block. Streams with
+  small blocks or verbatim subframes gain the most. The output is
+  bit-identical.
+- `Md5` is faster: each step uses equivalent forms of the RFC 1321 round
+  functions with a shorter dependency chain. FLAC whole-stream verification
+  uses it.
+
 ---
 
 ## [0.2.0] — 2026-12-02

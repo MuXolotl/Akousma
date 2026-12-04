@@ -14,11 +14,12 @@ const CHANGELOG: &str = "CHANGELOG.md";
 const ROOT_MANIFEST: &str = "Cargo.toml";
 const CRATES_DIR: &str = "crates";
 const UNRELEASED: &str = "[Unreleased]";
-// Each of these packages keeps its own committed lock file, built with
-// `--locked` in CI: it pins the workspace crates by version, so a bump that
-// leaves them behind fails the next check with "lock file needs to be
-// updated". They are patched here, where both versions are known.
-const TOOL_PACKAGES: [&str; 2] = ["tools/benchmarks", "tools/comparison"];
+const LOCK_FILE: &str = "Cargo.lock";
+/// Packages outside the workspace. Each one that commits a lock file builds
+/// with `--locked` in CI, and the lock pins the workspace crates by version:
+/// a bump that leaves it behind fails the next check with "lock file needs to
+/// be updated". Every such lock is found here, not listed.
+const TOOLS_DIR: &str = "tools";
 /// The repository every changelog link points at.
 const REPOSITORY: &str = "https://github.com/MuXolotl/Akousma";
 
@@ -80,6 +81,54 @@ fn run(args: &[String]) -> Result<()> {
 /// `MAJOR.MINOR.PATCH`, optionally followed by `-PRERELEASE`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Version(String);
+
+/// SemVer 2.0.0 §11 precedence of two valid versions: numeric core first; a
+/// pre-release sorts before its release; pre-release identifiers compare
+/// numerically when both are numeric, as text otherwise, and a numeric one
+/// sorts first. Build metadata is not accepted by `Version::parse`.
+fn precedence(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn split(v: &str) -> (Vec<u64>, Option<&str>) {
+        let (core, pre) = match v.split_once('-') {
+            Some((core, pre)) => (core, Some(pre)),
+            None => (v, None),
+        };
+        let numbers = core
+            .split('.')
+            .map(|n| n.parse().unwrap_or(u64::MAX))
+            .collect();
+        (numbers, pre)
+    }
+    let (a_core, a_pre) = split(a);
+    let (b_core, b_pre) = split(b);
+    a_core.cmp(&b_core).then_with(|| match (a_pre, b_pre) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(a), Some(b)) => {
+            let mut left = a.split('.');
+            let mut right = b.split('.');
+            loop {
+                match (left.next(), right.next()) {
+                    (None, None) => return Ordering::Equal,
+                    (None, Some(_)) => return Ordering::Less,
+                    (Some(_), None) => return Ordering::Greater,
+                    (Some(x), Some(y)) => {
+                        let order = match (x.parse::<u64>(), y.parse::<u64>()) {
+                            (Ok(x), Ok(y)) => x.cmp(&y),
+                            (Ok(_), Err(_)) => Ordering::Less,
+                            (Err(_), Ok(_)) => Ordering::Greater,
+                            (Err(_), Err(_)) => x.cmp(y),
+                        };
+                        if order != Ordering::Equal {
+                            return order;
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
 
 impl Version {
     fn parse(text: &str) -> Result<Self> {
@@ -317,39 +366,98 @@ fn requirements(text: &str, member_names: &[String]) -> Vec<Requirement> {
     found
 }
 
-/// Byte offsets are computed on the LF text that is written back, so a CRLF
-/// checkout is normalised first.
-/// Rewrites the `version` of every workspace crate inside a committed lock
-/// file.
+/// Rewrites the version of every workspace crate inside a lock file, and the
+/// `"name old"` references to them that a lock writes when two versions of
+/// one name are present.
 ///
-/// A lock file names a path package by name and version only, with no source
-/// and no checksum, so the line after the name is the whole record. Only those
-/// records change: a third-party package that happens to share a name keeps
-/// its version.
-fn set_lock_versions(text: &str, names: &[String], version: &str) -> String {
+/// A workspace crate is a `[[package]]` record whose name is a workspace
+/// member and that has no `source`: a path package. A package from a
+/// registry or git keeps its version even when its name or its version
+/// equals ours, so the match is by name and origin, never by the number.
+fn set_lock_versions(text: &str, names: &[String], old: &str, new: &str) -> String {
+    let ours = |name: &str| names.iter().any(|n| n == name);
     let mut out = String::with_capacity(text.len());
-    let mut previous_name: Option<&str> = None;
-    for line in text.split_inclusive('\n') {
-        let trimmed = line.trim_end_matches(['\n', '\r']);
-        if let Some(name) = trimmed
-            .strip_prefix("name = \"")
-            .and_then(|rest| rest.strip_suffix('"'))
-        {
-            previous_name = Some(name);
-            out.push_str(line);
+    let mut lines = text.split_inclusive('\n').peekable();
+    while let Some(line) = lines.next() {
+        if line.trim_end() != "[[package]]" {
+            out.push_str(&rewrite_dependency(line, &ours, old, new));
             continue;
         }
-        let is_workspace_crate = previous_name.is_some_and(|name| names.iter().any(|n| n == name));
-        if is_workspace_crate && trimmed.starts_with("version = \"") {
-            out.push_str(&format!("version = \"{version}\"\n"));
-        } else {
-            out.push_str(line);
+        // One record: up to the next blank line or the next record.
+        let mut record = vec![line];
+        while let Some(next) = lines.peek() {
+            if next.trim().is_empty() || next.trim_end() == "[[package]]" {
+                break;
+            }
+            record.push(lines.next().unwrap_or_default());
         }
-        previous_name = None;
+        let field = |key: &str| {
+            record.iter().find_map(|l| {
+                l.trim_end()
+                    .strip_prefix(key)
+                    .and_then(|rest| rest.strip_prefix(" = \""))
+                    .and_then(|rest| rest.strip_suffix('"'))
+            })
+        };
+        let path_crate = field("name").is_some_and(ours) && field("source").is_none();
+        for line in record {
+            if path_crate && line.starts_with("version = \"") {
+                let _ = writeln!(out, "version = \"{new}\"");
+            } else {
+                out.push_str(&rewrite_dependency(line, &ours, old, new));
+            }
+        }
     }
     out
 }
 
+/// A dependency list entry ` "name version",` names a path package only when
+/// no `(source)` follows the version.
+fn rewrite_dependency(line: &str, ours: &impl Fn(&str) -> bool, old: &str, new: &str) -> String {
+    let entry = line.trim().trim_end_matches(',');
+    if let Some(inner) = entry.strip_prefix('"').and_then(|e| e.strip_suffix('"'))
+        && let Some((name, version)) = inner.split_once(' ')
+        && version == old
+        && ours(name)
+    {
+        return line.replacen(
+            &format!("\"{name} {old}\""),
+            &format!("\"{name} {new}\""),
+            1,
+        );
+    }
+    line.to_owned()
+}
+
+/// The root lock and the lock of every package directly under `tools/`.
+fn lock_files(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let root_lock = root.join(LOCK_FILE);
+    if root_lock.is_file() {
+        found.push(root_lock);
+    }
+    let dir = root.join(TOOLS_DIR);
+    if dir.is_dir() {
+        let entries = fs::read_dir(&dir)
+            .map_err(|err| Failure::failed(format!("cannot read `{}`: {err}", dir.display())))?;
+        let mut tools = Vec::new();
+        for entry in entries {
+            let lock = entry
+                .map_err(|err| Failure::failed(format!("cannot read `{}`: {err}", dir.display())))?
+                .path()
+                .join(LOCK_FILE);
+            if lock.is_file() {
+                tools.push(lock);
+            }
+        }
+        tools.sort();
+        found.extend(tools);
+    }
+    Ok(found)
+}
+
+/// Byte offsets are computed on the LF text that is written back, so a CRLF
+/// checkout is normalised first.
 fn lf_only(text: &str) -> String {
     text.replace("\r\n", "\n")
 }
@@ -364,6 +472,12 @@ fn prepare(root: &Path, version: &Version) -> Result<()> {
     let root_path = root.join(ROOT_MANIFEST);
     let root_text = read(&root_path)?;
     let old = workspace_version(&root_text)?;
+
+    if precedence(version, &old) == std::cmp::Ordering::Less {
+        return Err(Failure::usage(format!(
+            "`{version}` is older than the workspace version `{old}`"
+        )));
+    }
 
     let crates = members(root)?;
     let names: Vec<String> = crates.iter().map(|m| m.name.clone()).collect();
@@ -396,13 +510,9 @@ fn prepare(root: &Path, version: &Version) -> Result<()> {
     }
 
     if old != version {
-        for package in TOOL_PACKAGES {
-            let path = root.join(package).join("Cargo.lock");
-            if !path.exists() {
-                continue;
-            }
-            let text = read(&path)?;
-            let updated = set_lock_versions(&text, &names, version);
+        for path in lock_files(root)? {
+            let text = lf_only(&read(&path)?);
+            let updated = set_lock_versions(&text, &names, &old, version);
             if updated != text {
                 edits.push((path, updated));
             }
@@ -706,26 +816,71 @@ mod tests {
 name = \"akousma-wav\"\n\
 version = \"0.1.0\"\n\
 dependencies = [\n\
- \"akousma-core\",\n\
+ \"akousma-core 0.1.0\",\n\
+ \"akousma-core 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n\
 ]\n\
 \n\
 [[package]]\n\
-name = \"akousma-flac\"\n\
+name = \"akousma-core\"\n\
 version = \"0.1.0\"\n\
-dependencies = [\n\
- \"akousma-core\",\n\
-]\n\
+\n\
+[[package]]\n\
+name = \"akousma-core\"\n\
+version = \"0.1.0\"\n\
+source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+checksum = \"00\"\n\
 \n\
 [[package]]\n\
 name = \"extended\"\n\
 version = \"0.1.0\"\n\
 source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
-        let out = set_lock_versions(lock, &names(), "0.1.1");
+        let out = set_lock_versions(lock, &names(), "0.1.0", "0.1.1");
         assert!(out.contains("name = \"akousma-wav\"\nversion = \"0.1.1\""));
-        assert!(out.contains("name = \"akousma-flac\"\nversion = \"0.1.1\""));
-        // A third-party crate that happens to share a version is not ours.
+        assert!(out.contains("name = \"akousma-core\"\nversion = \"0.1.1\"\n\n"));
+        assert!(out.contains("\"akousma-core 0.1.1\",\n"));
+        // A registry package keeps its version, whether it shares our name
+        // or only our version number.
+        assert!(out.contains("name = \"akousma-core\"\nversion = \"0.1.0\"\nsource = \"registry+"));
+        assert!(out.contains("\"akousma-core 0.1.0 (registry+"));
         assert!(out.contains("name = \"extended\"\nversion = \"0.1.0\""));
-        assert_eq!(out.matches("version = \"0.1.1\"").count(), 2);
+        assert_eq!(out.matches("0.1.1").count(), 3);
+        assert_eq!(out.lines().count(), lock.lines().count());
+    }
+
+    #[test]
+    fn every_committed_lock_is_found() {
+        let root = std::env::temp_dir().join(format!("akousma-release-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        for dir in ["tools/a", "tools/b", "tools/no-lock"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for file in ["Cargo.lock", "tools/b/Cargo.lock", "tools/a/Cargo.lock"] {
+            fs::write(root.join(file), "version = 4\n").unwrap();
+        }
+        let found: Vec<String> = lock_files(&root)
+            .unwrap()
+            .iter()
+            .map(|p| relative(&root, p).replace('\\', "/"))
+            .collect();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            found,
+            ["Cargo.lock", "tools/a/Cargo.lock", "tools/b/Cargo.lock"]
+        );
+    }
+
+    #[test]
+    fn versions_compare_by_semver_precedence() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        assert_eq!(precedence("0.10.0", "0.9.9"), Greater);
+        assert_eq!(precedence("0.3.0", "0.2.0"), Greater);
+        assert_eq!(precedence("0.2.0", "0.2.0"), Equal);
+        assert_eq!(precedence("0.2.0", "0.2.1"), Less);
+        assert_eq!(precedence("1.0.0-beta.1", "1.0.0"), Less);
+        assert_eq!(precedence("1.0.0-beta.2", "1.0.0-beta.10"), Less);
+        assert_eq!(precedence("1.0.0-alpha", "1.0.0-alpha.1"), Less);
+        assert_eq!(precedence("1.0.0-1", "1.0.0-alpha"), Less);
+        assert_eq!(precedence("1.0.0-rc.1", "0.9.0"), Greater);
     }
 
     #[test]

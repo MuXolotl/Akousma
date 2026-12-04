@@ -3,23 +3,11 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      major:
+      version:
+        description: 'Version: 0.0.0 [-beta.1]'
+        default: "0.0.0"
         required: true
         type: string
-        default: ''
-      minor:
-        required: true
-        type: string
-        default: ''
-      patch:
-        required: true
-        type: string
-        default: ''
-      prerelease:
-        description: 'Pre-release suffix (-beta.1)'
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: write
@@ -39,10 +27,10 @@ env:
 
 jobs:
   release:
-    name: Release ${{ inputs.major }}.${{ inputs.minor }}.${{ inputs.patch }}${{ inputs.prerelease }}
+    name: Release ${{ inputs.version }}
     runs-on: ubuntu-latest
     env:
-      VERSION: ${{ inputs.major }}.${{ inputs.minor }}.${{ inputs.patch }}${{ inputs.prerelease }}
+      VERSION: ${{ inputs.version }}
     timeout-minutes: 90
     steps:
       - name: Check out main
@@ -65,6 +53,17 @@ jobs:
             exit 1
           fi
 
+      # The version reaches shell commands, the tag and the commit message:
+      # it is checked before any of them. The tool checks it again, together
+      # with the order against the current workspace version.
+      - name: Check the version
+        run: |
+          number='(0|[1-9][0-9]*)'
+          if ! [[ "$VERSION" =~ ^$number\.$number\.$number(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "'$VERSION' is not MAJOR.MINOR.PATCH[-PRERELEASE] (no leading v)" >&2
+            exit 1
+          fi
+
       # A rerun after a red CI finds the bump commit already on main: the
       # version is applied and only the tag is missing.
       - name: Apply the version
@@ -81,11 +80,10 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
-          # The tool packages pin the workspace crates in their own lock files
-          # and build with --locked, so a bump that leaves them behind fails
-          # the next CI run.
-          git add Cargo.toml crates/*/Cargo.toml CHANGELOG.md \
-            Cargo.lock tools/benchmarks/Cargo.lock tools/comparison/Cargo.lock
+          # The tree was clean before the tool ran (it refuses otherwise), so
+          # every tracked change is the bump: manifests, lock files of the
+          # workspace and of the tool packages, and the changelog.
+          git add --update
           if ! git diff --staged --quiet; then
             git commit -m "Release v$VERSION"
             git push origin HEAD:main
